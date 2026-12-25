@@ -1,0 +1,75 @@
+// Tetherdrive mounts folders of other machines as Windows drives over SSH, from
+// one tray icon, and can open chosen folders to AI agents as an MCP server.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+var version = "0.1.0"
+
+const usage = `tetherdrive          show the tray icon and connect the drives
+tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout
+tetherdrive version  show the version`
+
+// paths gives the settings file and the folder for logs. TETHERDRIVE_DIR puts
+// both in one place, for a second copy that leaves the first alone.
+func paths() (config, state string, err error) {
+	if d := os.Getenv("TETHERDRIVE_DIR"); d != "" {
+		return filepath.Join(d, "config.json"), d, os.MkdirAll(d, 0o700)
+	}
+	c, err := os.UserConfigDir()
+	if err != nil {
+		return "", "", err
+	}
+	s, err := os.UserCacheDir()
+	if err != nil {
+		return "", "", err
+	}
+	state = filepath.Join(s, "Tetherdrive")
+	return filepath.Join(c, "Tetherdrive", "config.json"), state, os.MkdirAll(state, 0o700)
+}
+
+func serveMCP() error {
+	config, state, err := paths()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	a := &agentServer{
+		config:  func() (Config, error) { return loadConfig(config) },
+		dial:    dialSSH,
+		logFile: filepath.Join(state, "agents.log"),
+	}
+	defer func() {
+		for _, o := range a.open {
+			o.s.close()
+		}
+	}()
+	return a.server().Run(ctx, &mcp.StdioTransport{})
+}
+
+func main() {
+	var err error
+	switch {
+	case len(os.Args) == 1:
+		err = runTray()
+	case os.Args[1] == "mcp":
+		err = serveMCP()
+	case os.Args[1] == "version":
+		fmt.Println(version)
+	default:
+		fmt.Println(usage)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tetherdrive:", err)
+		os.Exit(1)
+	}
+}
