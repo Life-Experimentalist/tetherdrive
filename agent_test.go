@@ -200,6 +200,11 @@ func TestAgentsAreOffUnlessOpened(t *testing.T) {
 	b.cfg.Machines[0].Agents.Enabled = false // takes effect on an open connection too
 	b.refuse("opened to agents", "read_file", p)
 	b.want("No machine", "list_machines", map[string]any{})
+	b.cfg.Machines[0].Agents.Enabled, b.cfg.Machines[0].Off = true, true
+	b.refuse("opened to agents", "read_file", p)
+	b.want("No machine", "list_machines", map[string]any{})
+	b.cfg.Machines[0].Off = false
+	b.want("hello", "read_file", p)
 	b.cfg.Machines[0].Agents = Agents{Enabled: true}
 	b.refuse("opened to agents", "read_file", p)
 }

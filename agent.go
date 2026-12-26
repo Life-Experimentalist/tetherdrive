@@ -128,7 +128,7 @@ func (a *agentServer) machine(name string) (Machine, error) {
 		return Machine{}, err
 	}
 	for _, m := range c.Machines {
-		if strings.EqualFold(m.Name, name) && m.Agents.Enabled && len(m.Agents.Folders) > 0 {
+		if strings.EqualFold(m.Name, name) && !m.Off && m.Agents.Enabled && len(m.Agents.Folders) > 0 {
 			return m, nil
 		}
 	}
@@ -394,7 +394,7 @@ func (a *agentServer) server() *mcp.Server {
 			}
 			var b strings.Builder
 			for _, m := range c.Machines {
-				if m.Agents.Enabled && len(m.Agents.Folders) > 0 {
+				if !m.Off && m.Agents.Enabled && len(m.Agents.Folders) > 0 {
 					access := "read only"
 					if m.Agents.Write && !m.ReadOnly {
 						access = "read and write"

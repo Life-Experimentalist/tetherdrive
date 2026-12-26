@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,9 +13,11 @@ import (
 )
 
 // Machine is one server. With a drive letter it becomes a Windows drive; with
-// Agents.Enabled it can be read through the MCP mode. Neither needs the other.
+// Agents.Enabled it can be read through the MCP mode. Neither needs the other,
+// and Off stops both.
 type Machine struct {
 	Name        string   `json:"name"`
+	Off         bool     `json:"off,omitempty"`
 	Host        string   `json:"host"`
 	Port        int      `json:"port,omitempty"`
 	User        string   `json:"user"`
@@ -30,7 +33,7 @@ type Machine struct {
 // Agents says what the MCP mode may do on a machine. The zero value is "nothing".
 type Agents struct {
 	Enabled bool     `json:"enabled"`
-	Folders []string `json:"folders"`
+	Folders []string `json:"folders,omitempty"`
 	Write   bool     `json:"write"`
 }
 
@@ -51,14 +54,22 @@ var (
 	letterRe = regexp.MustCompile(`^[D-Z]$`)
 )
 
-func parseConfig(b []byte) (Config, error) {
+func decodeConfig(b []byte) (Config, error) {
 	var c Config
-	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields() // a misspelt "read_only" must not pass as "writable"
 	if err := dec.Decode(&c); err != nil {
 		return c, fmt.Errorf("settings file: %w", err)
 	}
-	names, letters := map[string]bool{}, map[string]bool{}
+	return c, nil
+}
+
+func parseConfig(b []byte) (Config, error) {
+	c, err := decodeConfig(b)
+	if err != nil {
+		return c, err
+	}
+	names, letters := map[string]bool{}, map[string]string{}
 	for i := range c.Machines {
 		m := &c.Machines[i]
 		if m.Port == 0 {
@@ -89,8 +100,9 @@ func parseConfig(b []byte) (Config, error) {
 			return c, fmt.Errorf("%s: folder must start with /", m.Name)
 		case m.DriveLetter != "" && !letterRe.MatchString(m.DriveLetter):
 			return c, fmt.Errorf("%s: drive_letter must be D to Z", m.Name)
-		case m.DriveLetter != "" && letters[m.DriveLetter]:
-			return c, fmt.Errorf("two machines want drive %s:", m.DriveLetter)
+		case !m.Off && letters[m.DriveLetter] != "":
+			return c, fmt.Errorf("two machines want drive %s:, %s and %s. Give one of them another letter, or switch it off first",
+				m.DriveLetter, letters[m.DriveLetter], m.Name)
 		}
 		for _, f := range m.Agents.Folders {
 			if !path.IsAbs(f) {
@@ -98,7 +110,9 @@ func parseConfig(b []byte) (Config, error) {
 			}
 		}
 		names[key] = true
-		letters[m.DriveLetter] = m.DriveLetter != ""
+		if !m.Off && m.DriveLetter != "" {
+			letters[m.DriveLetter] = m.Name
+		}
 	}
 	return c, nil
 }
@@ -122,4 +136,53 @@ func loadConfig(file string) (Config, error) {
 		return Config{}, err
 	}
 	return parseConfig(b)
+}
+
+// changeMachine changes one machine in the settings file. The file is written
+// only when the result is valid, and a file with a mistake is left alone.
+func changeMachine(file, name string, change func(*Machine)) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	c, err := decodeConfig(b)
+	if err != nil {
+		return err
+	}
+	found := false
+	for i := range c.Machines {
+		if strings.EqualFold(c.Machines[i].Name, name) {
+			change(&c.Machines[i])
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("no machine is called %q", name)
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(c); err != nil {
+		return err
+	}
+	if _, err := parseConfig(out.Bytes()); err != nil {
+		return err
+	}
+	if err := os.WriteFile(file+".new", out.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".new", file)
+}
+
+func ejectedFile(stateDir, name string) string { return filepath.Join(stateDir, name+".ejected") }
+
+// switchMachine turns a machine on or off. Turning it on also connects a drive
+// that was ejected.
+func switchMachine(file, stateDir, name string, on bool) error {
+	return changeMachine(file, name, func(m *Machine) {
+		if m.Off = !on; on {
+			os.Remove(ejectedFile(stateDir, m.Name))
+		}
+	})
 }

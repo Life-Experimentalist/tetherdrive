@@ -20,7 +20,7 @@ You need Windows 10 or 11, and an SSH key that already signs in to the machine w
    ```
 
 2. Download `tetherdrive.exe` from [Releases](https://github.com/Life-Experimentalist/tetherdrive/releases) and put it in a folder of its own, for example `%LOCALAPPDATA%\Programs\Tetherdrive`. It is not signed, so Windows may ask before it runs it the first time.
-3. Start it, right-click the tray icon, choose **Edit settings**, and add your machines. Changes apply within a few seconds of saving.
+3. Start it, right-click the tray icon, choose **Edit settings**, and add your machines. Changes apply within a few seconds of saving. After that, the menu of each machine switches it on or off and picks its drive letter, without the file.
 4. Tick **Start with Windows** if you want it at every sign-in.
 
 To build it yourself, with Go 1.26 or newer:
@@ -58,6 +58,7 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 |---|---|---|
 | `name` | What the menu and the agents call it | needed |
 | `host`, `user` | Where to sign in, and as whom | needed |
+| `off` | Switched off: no drive, nothing for agents. The menu sets this | false |
 | `port` | SSH port | 22 |
 | `key_file` | Private key. The key stays where it is, Tetherdrive only passes its path to SSH | SSH's own default keys |
 | `folder` | The folder that becomes the drive | `/` |
@@ -105,6 +106,9 @@ These limits are for this program. An agent that also has a shell on your PC can
 ## Good to know
 
 - Logs are in `%LOCALAPPDATA%\Tetherdrive` (**Open logs** in the menu).
+- `tetherdrive on NAME` and `tetherdrive off NAME` switch a machine from a script, as the menu does.
+- The menu and these commands write the settings file again, so its layout can change. Everything in it is kept.
+- Two machines may have the same letter as long as only one is switched on.
 - Set `TETHERDRIVE_DIR` to keep settings and logs in another folder, and to run a second copy beside the first.
 - To remove it: untick **Start with Windows**, quit, then delete the program and the two folders above.
 

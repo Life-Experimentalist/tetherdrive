@@ -49,7 +49,7 @@ func newDrive(m Machine, sshfs, stateDir string, changed func()) *drive {
 	if sshfs == "" {
 		sshfs = filepath.Join(os.Getenv("ProgramFiles"), "SSHFS-Win", "bin", "sshfs-win.exe")
 	}
-	d := &drive{m: m, sshfs: sshfs, sshfsSetting: setting, stateFile: filepath.Join(stateDir, m.Name+".ejected"),
+	d := &drive{m: m, sshfs: sshfs, sshfsSetting: setting, stateFile: ejectedFile(stateDir, m.Name),
 		changed: changed, wake: make(chan struct{}, 1), ended: make(chan struct{})}
 	d.ejected = fileExists(d.stateFile)
 	return d

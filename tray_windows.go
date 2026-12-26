@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -167,7 +168,7 @@ func (t *tray) follow() {
 func (t *tray) apply(c Config) {
 	want := map[string]Machine{}
 	for _, m := range c.Machines {
-		if m.DriveLetter != "" {
+		if m.DriveLetter != "" && !m.Off {
 			m.Agents = Agents{}
 			want[m.Name] = m
 		}
@@ -185,7 +186,7 @@ func (t *tray) apply(c Config) {
 	}
 	var now, fresh []*drive
 	for _, m := range c.Machines {
-		if m.DriveLetter == "" {
+		if m.DriveLetter == "" || m.Off {
 			continue
 		}
 		d := keep[m.Name]
@@ -252,6 +253,11 @@ func confirm(text string) bool {
 	r, _ := windows.MessageBox(0, u16(text), u16("Tetherdrive"),
 		windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 	return r == yes
+}
+
+func warn(text string) {
+	windows.MessageBox(0, u16(text), u16("Tetherdrive"),
+		windows.MB_OK|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 }
 
 // makeIcon draws a filled circle.
@@ -323,34 +329,69 @@ func (t *tray) menu() {
 		add(m, 0, short(cfgErr.Error()), nil)
 		line()
 	}
-	if len(drives) == 0 {
-		add(m, 0, "No drives yet, add a machine in the settings", nil)
+	if len(cfg.Machines) == 0 {
+		add(m, 0, "No machines yet, add one in the settings", nil)
 	}
-	for _, d := range drives {
-		s, note, ejected := d.status()
+	for _, x := range cfg.Machines {
 		sub, _, _ := pCreatePopupMenu.Call()
-		if note != "" {
-			add(sub, 0, short(note), nil)
+		title, on := x.Name+" ", uintptr(mfChecked)
+		if x.DriveLetter != "" {
+			title += "(" + x.DriveLetter + ":) "
 		}
-		open, connect, eject := func() { shellOpen(d.root()) }, d.connect, func() { t.eject(d) }
-		if s != stConnected {
-			open = nil
+		i := slices.IndexFunc(drives, func(d *drive) bool { return d.m.Name == x.Name })
+		switch {
+		case x.Off:
+			title, on = title+"switched off", 0
+		case i < 0:
+			title += "no drive"
+		default:
+			d := drives[i]
+			s, note, ejected := d.status()
+			title += stateNames[s]
+			if note != "" {
+				add(sub, 0, short(note), nil)
+			}
+			open, connect, eject := func() { shellOpen(d.root()) }, d.connect, func() { t.eject(d) }
+			if s != stConnected {
+				open = nil
+			}
+			if ejected {
+				eject = nil
+			} else if s == stConnected {
+				connect = nil
+			}
+			add(sub, 0, "Open", open)
+			add(sub, 0, "Connect", connect)
+			add(sub, 0, "Eject", eject)
+			pAppendMenu.Call(sub, mfSeparator, 0, 0)
 		}
-		if ejected {
-			eject = nil
-		} else if s == stConnected {
-			connect = nil
+		add(sub, on, "Switched on", func() {
+			t.change(x, "Switch it off", func() error { return switchMachine(t.configFile, t.stateDir, x.Name, x.Off) })
+		})
+		letters, _, _ := pCreatePopupMenu.Call()
+		for _, l := range append([]string{""}, freeLetters(cfg, x)...) {
+			text, flags := l+":", uintptr(0)
+			if l == "" {
+				text = "No drive"
+			}
+			if l == x.DriveLetter {
+				flags = mfChecked
+			}
+			add(letters, flags, text, func() {
+				if l != x.DriveLetter {
+					t.change(x, "Change it", func() error {
+						return changeMachine(t.configFile, x.Name, func(m *Machine) { m.DriveLetter = l })
+					})
+				}
+			})
 		}
-		add(sub, 0, "Open", open)
-		add(sub, 0, "Connect", connect)
-		add(sub, 0, "Eject", eject)
-		title := fmt.Sprintf("%s (%s:) %s", d.m.Name, d.m.DriveLetter, stateNames[s])
+		pAppendMenu.Call(sub, mfPopup, letters, uintptr(unsafe.Pointer(u16("Drive letter"))))
 		pAppendMenu.Call(m, mfPopup, sub, uintptr(unsafe.Pointer(u16(title))))
 	}
 	line()
 	var opened []string
 	for _, x := range cfg.Machines {
-		if x.Agents.Enabled && len(x.Agents.Folders) > 0 {
+		if !x.Off && x.Agents.Enabled && len(x.Agents.Folders) > 0 {
 			how := " (read)"
 			if x.Agents.Write && !x.ReadOnly {
 				how = " (write)"
@@ -383,6 +424,37 @@ func (t *tray) menu() {
 	n, _, _ := pTrackPopupMenu.Call(m, returnChoice|bottom|noNotify, uintptr(pt.X), uintptr(pt.Y), 0, t.wnd, 0)
 	if n > 0 && acts[n-1] != nil {
 		go acts[n-1]()
+	}
+}
+
+// freeLetters gives the letters a machine can have: its own, and those that
+// neither Windows nor another machine that is switched on uses.
+func freeLetters(c Config, m Machine) (free []string) {
+	for l := 'D'; l <= 'Z'; l++ {
+		s := string(l)
+		other := slices.ContainsFunc(c.Machines, func(x Machine) bool {
+			return x.Name != m.Name && !x.Off && x.DriveLetter == s
+		})
+		if s == m.DriveLetter || !other && !letterTaken(s) {
+			free = append(free, s)
+		}
+	}
+	return free
+}
+
+// change runs a change to the settings, and asks first when it takes a drive
+// down that is up.
+func (t *tray) change(m Machine, what string, do func() error) {
+	drives, _, _ := t.snapshot()
+	for _, d := range drives {
+		if s, _, _ := d.status(); d.m.Name == m.Name && s == stConnected &&
+			!confirm("Close any files that are open on "+d.m.DriveLetter+": first. "+what+" now?") {
+			return
+		}
+	}
+	if err := do(); err != nil {
+		logf("%s: %v", m.Name, err)
+		warn(err.Error())
 	}
 }
 
