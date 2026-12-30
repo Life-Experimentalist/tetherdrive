@@ -5,6 +5,7 @@ Folders on your other machines as ordinary Windows drives, over SSH, from one tr
 - Any number of machines, each with its own address, user, key, folder and drive letter.
 - Nothing to install on the other machine: a normal SSH server is enough.
 - A drive goes away when its machine stops answering, so Explorer doesn't hang, and comes back by itself.
+- A machine can have several addresses, such as a VPN one and one on your home network. The drive uses one that works and moves to another when it goes silent.
 - A letter that something else uses, a remembered network drive included, is never taken.
 - Read only drives are held read only by the server, not by a flag on this side.
 
@@ -35,10 +36,10 @@ The icon is green when every drive is connected, amber while one is connecting o
 
 | Shown | Meaning |
 |---|---|
-| connected | The files are on the drive letter |
+| connected | The files are on the drive letter. If the machine has several addresses, its menu says which one is in use |
 | connecting... | Give it up to a few minutes on a slow connection |
 | not answering | The connection is silent. The drive is taken down if this lasts more than a minute |
-| can't reach it, trying again | The machine is off, or your network or VPN is down. Nothing to do here |
+| can't reach it, trying again | The machine is off, or your network or VPN is down. Its menu says what happened at each address |
 | needs your attention | Only you can fix this, for example a letter in use or a wrong key |
 | off | You turned it off |
 
@@ -71,6 +72,7 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 |---|---|---|
 | `name` | What the menu and the agents call it | needed |
 | `host`, `user` | Where to sign in, and as whom | needed |
+| `other_hosts` | More addresses of the same machine, such as `["192.0.2.10"]`. See below | none |
 | `off` | Turned off: no drive, nothing for agents. The menu sets this | false |
 | `port` | SSH port | 22 |
 | `key_file` | Private key. The key stays where it is, Tetherdrive only passes its path to SSH | SSH's own default keys |
@@ -84,6 +86,12 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 `sshfs_win_path`, beside `machines`, says where `sshfs-win.exe` is if it is not in Program Files. A setting that Tetherdrive does not know is refused, so a spelling mistake cannot quietly turn `read_only` off. While the file has a mistake, the drives that run stay as they are and the menu says what is wrong.
 
 The first time a drive connects to a new machine, its host key is accepted and remembered in your `known_hosts`. A key that changes later is refused.
+
+### Several addresses
+
+With `other_hosts`, `host` is tried first and the others two seconds later, or at once if `host` fails. The first one where an SSH server answers is used. When the address in use stops answering twice in a row and another one works, the drive closes and opens again through that one, usually within a minute. Files that are open at that moment have to be opened again. It then stays there for as long as that address works.
+
+All the addresses must lead to the same machine, on the same port. The others are checked against the host key known for `host`, so connect through `host` once first. A different machine at one of them, as can happen on somebody else's network, is left out.
 
 ## Agents (MCP)
 

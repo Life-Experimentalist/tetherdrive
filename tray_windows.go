@@ -510,7 +510,11 @@ func (t *tray) machineMenu(cfg Config, x Machine, drives []*drive, below func(ui
 			if x.ReadOnly {
 				how += ", read only"
 			}
-			explain(sub, how)
+			if r := d.route(); x.OtherHosts != nil {
+				explain(sub, how, "Connected through "+r.String())
+			} else {
+				explain(sub, how)
+			}
 		case stConnecting:
 			explain(sub, "This can take a minute on a slow connection.")
 		default:

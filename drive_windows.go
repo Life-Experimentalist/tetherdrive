@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -29,9 +30,10 @@ const (
 	awayWait  = time.Minute
 	longWait  = 5 * time.Minute
 
-	dialTime  = 15 * time.Second // a slow line can need several seconds to answer
 	mountTime = 3 * time.Minute
 	silence   = 75 * time.Second // after this a silent drive is taken down
+	lookEvery = 15 * time.Second
+	lookAgain = 3 * time.Second // after a look that failed
 )
 
 // trouble says what is wrong and what to do about it, each in one sentence.
@@ -59,6 +61,11 @@ type drive struct {
 	gone   bool // switched off, taken out of the settings, or the program is ending
 	job    windows.Handle
 	ended  chan struct{}
+	via    route // the address in use
+
+	// Only run and what it calls use these two.
+	failed  map[string]bool      // addresses that let this round down, tried last
+	strange map[string]time.Time // addresses where another machine answered
 }
 
 func newDrive(m Machine, sshfs string, changed func()) *drive {
@@ -69,6 +76,7 @@ func newDrive(m Machine, sshfs string, changed func()) *drive {
 	return &drive{
 		m: m, sshfs: sshfs, sshfsSetting: setting,
 		changed: changed, tell: func(string) {}, wake: make(chan struct{}, 1), ended: make(chan struct{}),
+		failed: map[string]bool{}, strange: map[string]time.Time{},
 	}
 }
 
@@ -78,6 +86,12 @@ func (d *drive) status() trouble {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.now
+}
+
+func (d *drive) route() route {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.via
 }
 
 func (d *drive) mounted() bool {
@@ -170,6 +184,7 @@ func (d *drive) run() {
 	rest := func(most time.Duration) {
 		if d.sleep(wait) {
 			wait = firstWait
+			clear(d.strange)
 		} else {
 			wait = min(wait*2, most)
 		}
@@ -184,17 +199,21 @@ func (d *drive) run() {
 			continue
 		}
 		started := time.Now()
-		if err := d.answers(); err != nil {
+		via, err := d.answers(d.hostsToTry())
+		if err != nil && err != errNoGreeting {
 			if d.stopping() {
 				return
 			}
 			logf("%s: no answer in %s: %v", d.m.Name, time.Since(started).Round(100*time.Millisecond), err)
-			d.set(noAnswer(d.m, err))
+			d.set(noAnswer(d.m, err, d.strange))
 			rest(awayWait)
 			continue
 		}
+		d.mu.Lock()
+		d.via = via
+		d.mu.Unlock()
 		started = time.Now()
-		err := d.mountOnce()
+		err = d.mountOnce(via.host)
 		if d.stopping() {
 			return
 		}
@@ -203,7 +222,7 @@ func (d *drive) run() {
 		if err == nil { // it was up, so it is worth an early try
 			d.set(trouble{})
 			wait = firstWait
-			if lasted < time.Minute {
+			if lasted < time.Minute && !d.failed[via.host] {
 				d.sleep(wait)
 			}
 			continue
@@ -212,6 +231,17 @@ func (d *drive) run() {
 		if !errors.As(err, &t) {
 			t = trouble{stProblem, "The drive could not be started: " + err.Error() + ".", "Tetherdrive tries again by itself."}
 		}
+		if t == strangeHost {
+			logf("%s: %s did not prove to be this machine, so it is left out for a while", d.m.Name, via.host)
+			d.strange[via.host] = time.Now()
+			continue
+		}
+		d.failed[via.host] = true
+		if slices.ContainsFunc(d.hostsToTry(), func(h string) bool { return !d.failed[h] }) {
+			logf("%s: %s Trying another address.", d.m.Name, t.what)
+			continue
+		}
+		clear(d.failed)
 		d.set(t)
 		if t.state == stAway {
 			rest(awayWait)
@@ -221,22 +251,69 @@ func (d *drive) run() {
 	}
 }
 
+// hostsToTry leaves out the addresses where another machine answered lately, and
+// puts those that just failed last.
+func (d *drive) hostsToTry() (good []string) {
+	var bad []string
+	for _, h := range d.m.hosts() {
+		if at, ok := d.strange[h]; ok && time.Since(at) < longWait {
+			continue
+		}
+		delete(d.strange, h)
+		if d.failed[h] {
+			bad = append(bad, h)
+		} else {
+			good = append(good, h)
+		}
+	}
+	return append(good, bad...)
+}
+
 // noAnswer puts a failed look at the server into words.
-func noAnswer(m Machine, err error) trouble {
+func noAnswer(m Machine, err error, strange map[string]time.Time) trouble {
+	const fix = "Check that it is on and that your Wi-Fi, network or VPN works. Tetherdrive keeps trying."
 	var dns *net.DNSError
+	var each routeErrors
+	if errors.As(err, &each) && m.OtherHosts != nil {
+		var why []string
+		for _, r := range each {
+			w := "no answer"
+			switch {
+			case errors.As(r.err, &dns) && dns.IsNotFound:
+				w = "Windows can't find it"
+			case errors.Is(r.err, windows.WSAECONNREFUSED):
+				w = "it is on, but SSH is not running"
+			case errors.Is(r.err, windows.WSAENETUNREACH), errors.Is(r.err, windows.WSAEHOSTUNREACH):
+				w = "no way there from this network"
+			}
+			why = append(why, r.host+": "+w+".")
+		}
+		for _, h := range m.OtherHosts {
+			if _, ok := strange[h]; ok {
+				why = append(why, h+": not confirmed as "+m.Name+", so not used.")
+			}
+		}
+		return trouble{stAway, "No address of " + m.Name + " works now. " + strings.Join(why, " "), fix}
+	}
 	if errors.As(err, &dns) && dns.IsNotFound {
 		return trouble{stAway, "Windows can't find the address " + m.Host + ".", "Check your network or VPN. Tetherdrive keeps trying."}
 	}
 	if errors.Is(err, windows.WSAECONNREFUSED) {
 		return trouble{stAway, m.Name + " is on, but its SSH server is not running.", "Start SSH there. Tetherdrive keeps trying."}
 	}
-	return trouble{stAway, m.Name + " doesn't answer.", "Check that it is on and that your network or VPN is up. Tetherdrive keeps trying."}
+	return trouble{stAway, m.Name + " doesn't answer.", fix}
 }
 
+// strangeHost means that a further address belongs to another machine, or that
+// this one's key is not known yet from its first address.
+var strangeHost = trouble{state: stProblem, what: "another machine answered"}
+
 // mountFailed puts what sshfs and ssh printed into words. The log has it all.
-func mountFailed(m Machine, out string) trouble {
+func mountFailed(m Machine, host, out string) trouble {
 	has := func(s string) bool { return strings.Contains(out, s) }
 	switch {
+	case host != m.Host && (has("IDENTIFICATION HAS CHANGED") || has("Host key verification failed")):
+		return strangeHost
 	case has("IDENTIFICATION HAS CHANGED"), has("Host key verification failed"):
 		return trouble{
 			stProblem, m.Name + " doesn't look like the same computer as before, so nothing was sent to it.",
@@ -265,8 +342,8 @@ func letterTaken(letter string) bool {
 	return err == nil
 }
 
-// answers looks for the server. A stop ends the look at once.
-func (d *drive) answers() error {
+// answers looks for the server at these addresses. A stop ends the look at once.
+func (d *drive) answers(hosts []string) (route, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), dialTime)
 	defer cancel()
 	d.mu.Lock()
@@ -275,15 +352,7 @@ func (d *drive) answers() error {
 	}
 	d.hangUp = cancel
 	d.mu.Unlock()
-	return reachable(ctx, d.m)
-}
-
-func reachable(ctx context.Context, m Machine) error {
-	c, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(m.Host, fmt.Sprint(m.Port)))
-	if err == nil {
-		c.Close()
-	}
-	return err
+	return pickRoute(ctx, d.m.Port, hosts, d.m.OtherHosts != nil)
 }
 
 // mounted never waits longer than limit, since a stalled mount can hang a plain
@@ -299,14 +368,20 @@ func mounted(root string, limit time.Duration) bool {
 	}
 }
 
-func mountArgs(m Machine, knownHosts string) []string {
-	host := m.Host
+func mountArgs(m Machine, host, knownHosts string) []string {
+	alias, check := m.keyAlias(host), "accept-new"
+	if alias != "" {
+		check = "yes"
+	}
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
 	opts := []string{
-		"BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + sshPath(knownHosts),
+		"BatchMode=yes", "StrictHostKeyChecking=" + check, "UserKnownHostsFile=" + sshPath(knownHosts),
 		"idmap=user", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", fmt.Sprintf("port=%d", m.Port),
+	}
+	if alias != "" {
+		opts = append(opts, "HostKeyAlias="+alias)
 	}
 	if m.KeyFile != "" {
 		opts = append(opts, "IdentityFile="+sshPath(m.KeyFile))
@@ -401,7 +476,7 @@ func startInJob(c *exec.Cmd, job windows.Handle) error {
 }
 
 // mountOnce mounts the drive and returns when the mount has ended.
-func (d *drive) mountOnce() error {
+func (d *drive) mountOnce(host string) error {
 	job, err := newJob()
 	if err != nil {
 		return err
@@ -410,7 +485,7 @@ func (d *drive) mountOnce() error {
 	if err != nil {
 		return err
 	}
-	c := exec.Command(d.sshfs, mountArgs(d.m, filepath.Join(home, ".ssh", "known_hosts"))...)
+	c := exec.Command(d.sshfs, mountArgs(d.m, host, filepath.Join(home, ".ssh", "known_hosts"))...)
 	hideWindow(c)
 	out := &said{name: d.m.Name}
 	c.Stderr = out
@@ -436,12 +511,15 @@ func (d *drive) mountOnce() error {
 	gone := d.gone
 	d.mu.Unlock()
 	windows.CloseHandle(job)
+	for end := time.Now().Add(5 * time.Second); was && !gone && letterTaken(d.m.DriveLetter) && time.Now().Before(end); {
+		time.Sleep(100 * time.Millisecond) // Windows lets go of the letter a moment later
+	}
 	if gone || was {
 		return nil
 	}
 	out.mu.Lock()
 	defer out.mu.Unlock()
-	return mountFailed(d.m, out.all)
+	return mountFailed(d.m, host, out.all)
 }
 
 // watch follows a mount until it ends and reports whether it was ever up. A
@@ -462,31 +540,46 @@ func (d *drive) watch(done chan struct{}) (up bool) {
 		<-done
 		return false
 	}
-	logf("%s: connected", d.m.Name)
+	clear(d.failed)
+	via := d.route()
+	logf("%s: connected through %s", d.m.Name, via)
 	d.mu.Lock()
 	d.up = true
 	d.mu.Unlock()
 	d.set(trouble{state: stConnected})
-	last := time.Now()
+	last, missed, wait := time.Now(), 0, lookEvery
 	for {
 		select {
 		case <-done:
 			return true
 		case <-d.wake:
-		case <-time.After(15 * time.Second):
+		case <-time.After(wait):
 		}
-		err := d.alive()
+		err := d.alive(via.host)
+		missed, wait = missed+1, lookAgain
+		if err == nil {
+			missed, wait = 0, lookEvery
+		}
+		if missed >= 2 && !d.stopping() {
+			if r, ok := d.better(via.host); ok {
+				logf("%s: %s went silent, switching to %s", d.m.Name, via, r)
+				d.failed[via.host] = true
+				d.unmount()
+				<-done
+				return true
+			}
+		}
 		switch {
 		case d.stopping():
 			<-done
 			return true
-		case err == nil:
+		case err == nil, err == errNoGreeting:
 			last = time.Now()
 			d.set(trouble{state: stConnected})
 		case time.Since(last) < silence:
 			d.set(trouble{
 				stSilent, d.m.Name + " has stopped answering.",
-				"If it stays silent, " + d.m.DriveLetter + ": closes and comes back by itself later.",
+				"If it stays silent, " + d.m.DriveLetter + ": closes and comes back by itself.",
 			})
 		default:
 			logf("%s: taking the drive down until the server is back: %v", d.m.Name, err)
@@ -497,11 +590,21 @@ func (d *drive) watch(done chan struct{}) (up bool) {
 	}
 }
 
+// better looks for another address of the machine whose SSH server answers now.
+func (d *drive) better(than string) (route, bool) {
+	others := slices.DeleteFunc(d.hostsToTry(), func(h string) bool { return h == than })
+	if len(others) == 0 {
+		return route{}, false
+	}
+	r, err := d.answers(others)
+	return r, err == nil
+}
+
 // alive asks the server and the drive itself. On a slow line either can be the
 // first to answer, and one is enough.
-func (d *drive) alive() error {
+func (d *drive) alive(host string) error {
 	dial, look := make(chan error, 1), make(chan bool, 1)
-	go func() { dial <- d.answers() }()
+	go func() { _, err := d.answers([]string{host}); dial <- err }()
 	go func() { look <- mounted(d.root(), dialTime) }()
 	select {
 	case err := <-dial:

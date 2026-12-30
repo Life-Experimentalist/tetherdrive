@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 
 const usage = `tetherdrive          show the tray icon and connect the drives
 tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -17,7 +18,7 @@ import (
 
 // sshArgs builds the command for an agent's connection. Nothing an agent sends
 // is ever part of it. Read only is enforced by the server itself through -R.
-func sshArgs(m Machine) []string {
+func sshArgs(m Machine, host string) []string {
 	a := []string{
 		"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
@@ -26,11 +27,14 @@ func sshArgs(m Machine) []string {
 	if m.KeyFile != "" {
 		a = append(a, "-i", m.KeyFile)
 	}
+	if alias := m.keyAlias(host); alias != "" {
+		a = append(a, "-o", "HostKeyAlias="+alias)
+	}
 	remote := m.SFTPServer
 	if m.ReadOnly || !m.Agents.Write {
 		remote += " -R"
 	}
-	return append(a, "--", m.Host, remote)
+	return append(a, "--", host, remote)
 }
 
 func sshProgram() string {
@@ -45,7 +49,27 @@ func sshProgram() string {
 func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
 
 func dialSSH(ctx context.Context, m Machine) (*session, error) {
-	return startSFTP(ctx, exec.Command(sshProgram(), sshArgs(m)...))
+	if m.OtherHosts == nil {
+		return startSFTP(ctx, exec.Command(sshProgram(), sshArgs(m, m.Host)...))
+	}
+	var failed routeErrors
+	for left := m.hosts(); len(left) > 0; {
+		look, cancel := context.WithTimeout(ctx, dialTime)
+		r, err := pickRoute(look, m.Port, left, true)
+		cancel()
+		if err != nil && err != errNoGreeting {
+			var none routeErrors
+			errors.As(err, &none)
+			return nil, append(failed, none...)
+		}
+		s, err := startSFTP(ctx, exec.Command(sshProgram(), sshArgs(m, r.host)...))
+		if err == nil {
+			return s, nil
+		}
+		failed = append(failed, routeError{r.host, err})
+		left = slices.DeleteFunc(left, func(h string) bool { return h == r.host })
+	}
+	return nil, failed
 }
 
 // startSFTP runs a command that speaks SFTP on its input and output.

@@ -9,12 +9,12 @@ import (
 )
 
 func TestParseConfig(t *testing.T) {
-	c, err := parseConfig([]byte(`{"machines":[{"name":"A","host":"box.example","user":"me","drive_letter":"r:"},{"name":"B","host":"192.0.2.7","user":"me"}]}`))
+	c, err := parseConfig([]byte(`{"machines":[{"name":"A","host":"box.example","user":"me","drive_letter":"r:","other_hosts":[]},{"name":"B","host":"192.0.2.7","user":"me"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := c.Machines[0]
-	if m.DriveLetter != "R" || m.Port != 22 || m.Folder != "/" || m.SFTPServer != defaultSFTPServer || m.Agents.Enabled {
+	if m.DriveLetter != "R" || m.Port != 22 || m.Folder != "/" || m.SFTPServer != defaultSFTPServer || m.Agents.Enabled || m.OtherHosts != nil {
 		t.Errorf("wrong defaults: %+v", m)
 	}
 	for bad, why := range map[string]string{
@@ -23,6 +23,9 @@ func TestParseConfig(t *testing.T) {
 		`{"name":"A","host":"h","user":"me","sftp_server":"/bin/sh -c x"}`:                                              "sftp_server",
 		`{"name":"A","host":"h","user":"me","drive_letter":"C"}`:                                                        "D to Z",
 		`{"name":"A","host":"h","user":"me","folder":"home"}`:                                                           "start with /",
+		`{"name":"A","host":"h","user":"me","other_hosts":["-x"]}`:                                                      "not a valid address",
+		`{"name":"A","host":"h","user":"me","other_hosts":["i","i"]}`:                                                   "there twice",
+		`{"name":"A","host":"h","user":"me","other_hosts":["h"]}`:                                                       "there twice",
 		`{"name":"A","host":"h","user":"me","readonly":true}`:                                                           "unknown field",
 		`{"name":"A","host":"h","user":"me","agents":{"folders":["x"]}}`:                                                "agent folder",
 		`{"name":"A","host":"h","user":"me"},{"name":"a","host":"h","user":"me"}`:                                       "two machines are called",
@@ -43,7 +46,7 @@ func TestChangeMachine(t *testing.T) {
 		}
 	}
 	write(`{"sshfs_win_path":"C:/a&b/sshfs-win.exe","machines":[
-		{"name":"A","host":"h","user":"me","folder":"/a","drive_letter":"T","read_only":true,"agents":{"enabled":true,"folders":["/a"]}},
+		{"name":"A","host":"h","user":"me","other_hosts":["192.0.2.7"],"folder":"/a","drive_letter":"T","read_only":true,"agents":{"enabled":true,"folders":["/a"]}},
 		{"name":"B","off":true,"host":"h","user":"you","folder":"/b","drive_letter":"T"}]}`)
 	before, err := loadConfig(f)
 	if err != nil {

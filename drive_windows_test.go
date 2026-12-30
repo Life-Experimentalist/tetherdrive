@@ -112,7 +112,7 @@ func TestMountFailed(t *testing.T) {
 		"Connection to h port 22 timed out\nread: Connection reset by peer":                     {state: stAway, what: "broke off"},
 		"": {state: stAway, what: "broke off"},
 	} {
-		if got := mountFailed(m, out); got.state != want.state || !strings.Contains(got.what, want.what) || got.fix == "" {
+		if got := mountFailed(m, "h", out); got.state != want.state || !strings.Contains(got.what, want.what) || got.fix == "" {
 			t.Errorf("%q gave %+v", out, got)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -19,6 +20,7 @@ type Machine struct {
 	Name        string   `json:"name"`
 	Off         bool     `json:"off,omitempty"`
 	Host        string   `json:"host"`
+	OtherHosts  []string `json:"other_hosts,omitempty"` // more addresses of the same machine
 	Port        int      `json:"port,omitempty"`
 	User        string   `json:"user"`
 	KeyFile     string   `json:"key_file,omitempty"`
@@ -103,6 +105,17 @@ func parseConfig(b []byte) (Config, error) {
 		case !m.Off && letters[m.DriveLetter] != "":
 			return c, fmt.Errorf("two machines want drive %s:, %s and %s. Give one of them another letter, or switch it off first",
 				m.DriveLetter, letters[m.DriveLetter], m.Name)
+		}
+		if len(m.OtherHosts) == 0 {
+			m.OtherHosts = nil // "[]" and no setting are the same
+		}
+		for i, h := range m.OtherHosts {
+			if !hostRe.MatchString(h) {
+				return c, fmt.Errorf("%s: %q in other_hosts is not a valid address", m.Name, h)
+			}
+			if slices.Contains(m.hosts()[:i+1], h) {
+				return c, fmt.Errorf("%s: the address %s is there twice", m.Name, h)
+			}
 		}
 		for _, f := range m.Agents.Folders {
 			if !path.IsAbs(f) {

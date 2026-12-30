@@ -59,7 +59,7 @@ func newBench(t *testing.T) *bench {
 		config:  func() (Config, error) { return b.cfg, nil },
 		logFile: b.log,
 		dial: func(ctx context.Context, m Machine) (*session, error) {
-			args := sshArgs(m)
+			args := sshArgs(m, m.Host)
 			f := strings.Fields(args[len(args)-1])
 			return startSFTP(ctx, exec.Command(f[0], f[1:]...))
 		},
@@ -182,7 +182,7 @@ func TestAgentWritesOnlyWhenSwitchedOn(t *testing.T) {
 func TestReadOnlyIsHeldByTheServer(t *testing.T) {
 	b := newBench(t)
 	m := b.cfg.Machines[0]
-	args := sshArgs(m)
+	args := sshArgs(m, m.Host)
 	f := strings.Fields(args[len(args)-1])
 	s, err := startSFTP(t.Context(), exec.Command(f[0], f[1:]...))
 	if err != nil {
