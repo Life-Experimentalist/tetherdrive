@@ -520,6 +520,9 @@ func (t *tray) machineMenu(cfg Config, x Machine, drives []*drive, below func(ui
 		default:
 			explain(sub, now.what, now.fix)
 		}
+		if note := wifiNote(wifiSignal()); note != "" {
+			explain(sub, note)
+		}
 		if d.mounted() {
 			add(sub, 0, "Open "+x.DriveLetter+": in Explorer", func() { shellOpen(d.root()) })
 		}
