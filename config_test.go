@@ -50,7 +50,7 @@ func TestChangeMachine(t *testing.T) {
 		t.Fatal("a machine that is off may share a letter:", err)
 	}
 	text, _ := os.ReadFile(f)
-	if err := switchMachine(f, dir, "B", true); err == nil || !strings.Contains(err.Error(), "A and B") {
+	if err := switchMachine(f, "B", true); err == nil || !strings.Contains(err.Error(), "A and B") {
 		t.Error("two machines got one letter:", err)
 	}
 	if err := changeMachine(f, "C", func(*Machine) {}); err == nil {
@@ -59,15 +59,11 @@ func TestChangeMachine(t *testing.T) {
 	if now, _ := os.ReadFile(f); string(now) != string(text) {
 		t.Error("a refused change was written")
 	}
-	os.WriteFile(ejectedFile(dir, "B"), nil, 0o600)
-	if err := switchMachine(f, dir, "A", false); err != nil {
+	if err := switchMachine(f, "A", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := switchMachine(f, dir, "b", true); err != nil {
+	if err := switchMachine(f, "b", true); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := os.Stat(ejectedFile(dir, "B")); err == nil {
-		t.Error("switched on, but still ejected")
 	}
 	if err := changeMachine(f, "B", func(m *Machine) { m.DriveLetter = "U" }); err != nil {
 		t.Fatal(err)
@@ -78,7 +74,7 @@ func TestChangeMachine(t *testing.T) {
 		t.Errorf("%+v, %v, want %+v", now, err, want)
 	}
 	write(`{"machines":[{"name":"A","hosst":"h"}]}`)
-	if err := switchMachine(f, dir, "A", false); err == nil {
+	if err := switchMachine(f, "A", false); err == nil {
 		t.Error("wrote over a file with a mistake")
 	}
 }
@@ -109,10 +105,10 @@ func TestSwapMachines(t *testing.T) {
 	if h := letterHolder(c, c.Machines[1]); h.Name != "one" {
 		t.Fatalf("Y is held by %q", h.Name)
 	}
-	if err := switchMachine(file, dir, "two", true); err == nil {
+	if err := switchMachine(file, "two", true); err == nil {
 		t.Fatal("two machines share a letter")
 	}
-	if err := swapMachines(file, dir, "one", "two"); err != nil {
+	if err := swapMachines(file, "one", "two"); err != nil {
 		t.Fatal(err)
 	}
 	if c, err = loadConfig(file); err != nil || !c.Machines[0].Off || c.Machines[1].Off {

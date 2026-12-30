@@ -51,8 +51,10 @@ func newBench(t *testing.T) *bench {
 			t.Fatal(err)
 		}
 	}
-	b.cfg = Config{Machines: []Machine{{Name: "box", Host: "h", User: "u", SFTPServer: server,
-		Agents: Agents{Enabled: true, Folders: []string{root + "/open"}}}}}
+	b.cfg = Config{Machines: []Machine{{
+		Name: "box", Host: "h", User: "u", SFTPServer: server,
+		Agents: Agents{Enabled: true, Folders: []string{root + "/open"}},
+	}}}
 	a := &agentServer{
 		config:  func() (Config, error) { return b.cfg, nil },
 		logFile: b.log,

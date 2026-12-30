@@ -18,9 +18,11 @@ import (
 // sshArgs builds the command for an agent's connection. Nothing an agent sends
 // is ever part of it. Read only is enforced by the server itself through -R.
 func sshArgs(m Machine) []string {
-	a := []string{"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
+	a := []string{
+		"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
-		"-p", fmt.Sprint(m.Port), "-l", m.User}
+		"-p", fmt.Sprint(m.Port), "-l", m.User,
+	}
 	if m.KeyFile != "" {
 		a = append(a, "-i", m.KeyFile)
 	}

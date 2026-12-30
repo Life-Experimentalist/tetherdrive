@@ -59,7 +59,7 @@ func decodeConfig(b []byte) (Config, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields() // a misspelt "read_only" must not pass as "writable"
 	if err := dec.Decode(&c); err != nil {
-		return c, fmt.Errorf("settings file: %w", err)
+		return c, fmt.Errorf("it can't be read: %w", err)
 	}
 	return c, nil
 }
@@ -187,8 +187,6 @@ func changeMachines(file string, change func(*Machine), check func() error) erro
 	return os.Rename(file+".new", file)
 }
 
-func ejectedFile(stateDir, name string) string { return filepath.Join(stateDir, name+".ejected") }
-
 // letterHolder gives the machine that is switched on with the letter m wants, or
 // an empty name.
 func letterHolder(c Config, m Machine) Machine {
@@ -202,7 +200,7 @@ func letterHolder(c Config, m Machine) Machine {
 
 // swapMachines turns one machine off and another on in one step, so that they
 // can share a drive letter.
-func swapMachines(file, stateDir, off, on string) error {
+func swapMachines(file, off, on string) error {
 	return changeMachines(file, func(m *Machine) {
 		switch m.Name {
 		case off:
@@ -210,18 +208,10 @@ func swapMachines(file, stateDir, off, on string) error {
 		case on:
 			m.Off = false
 		}
-	}, func() error {
-		os.Remove(ejectedFile(stateDir, on))
-		return nil
-	})
+	}, func() error { return nil })
 }
 
-// switchMachine turns a machine on or off. Turning it on also connects a drive
-// that was ejected.
-func switchMachine(file, stateDir, name string, on bool) error {
-	return changeMachine(file, name, func(m *Machine) {
-		if m.Off = !on; on {
-			os.Remove(ejectedFile(stateDir, m.Name))
-		}
-	})
+// switchMachine turns a machine on or off.
+func switchMachine(file, name string, on bool) error {
+	return changeMachine(file, name, func(m *Machine) { m.Off = !on })
 }

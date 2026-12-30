@@ -19,55 +19,65 @@ import (
 )
 
 const (
-	stOff = iota
-	stConnecting
+	stConnecting = iota // the first try since the person or Windows asked for it
 	stConnected
+	stSilent  // mounted, but the server says nothing just now
+	stAway    // the server can't be reached, which mends itself
+	stProblem // it can't work until somebody changes something
 
 	firstWait = 10 * time.Second
+	awayWait  = time.Minute
 	longWait  = 5 * time.Minute
+
+	dialTime  = 15 * time.Second // a slow line can need several seconds to answer
+	mountTime = 3 * time.Minute
+	silence   = 75 * time.Second // after this a silent drive is taken down
 )
+
+// trouble says what is wrong and what to do about it, each in one sentence.
+type trouble struct {
+	state     int
+	what, fix string
+}
+
+func (t trouble) Error() string { return t.what }
 
 // drive keeps one machine mounted. The fields under mu are shared with the menu.
 type drive struct {
 	m            Machine
 	sshfs        string
 	sshfsSetting string
-	stateFile    string // there while the drive is ejected, so it stays so after a restart
 	changed      func()
 	wake         chan struct{}
 
-	mu      sync.Mutex
-	state   int
-	note    string // what is wrong, for the menu
-	ejected bool
-	up      bool               // mounted, even while the server is silent
-	report  bool               // the person asked for something and has not been told how it went
-	hangUp  context.CancelFunc // ends the look at the server that is under way
-	tell    func(string)
-	gone    bool // taken out of the settings, or the program is ending
-	job     windows.Handle
-	ended   chan struct{}
+	mu     sync.Mutex
+	now    trouble            // the state, and what is wrong if anything is
+	up     bool               // mounted, even while the server is silent
+	report bool               // the person asked for something and has not been told how it went
+	hangUp context.CancelFunc // ends the look at the server that is under way
+	tell   func(string)
+	gone   bool // switched off, taken out of the settings, or the program is ending
+	job    windows.Handle
+	ended  chan struct{}
 }
 
-func newDrive(m Machine, sshfs, stateDir string, changed func()) *drive {
+func newDrive(m Machine, sshfs string, changed func()) *drive {
 	setting := sshfs
 	if sshfs == "" {
 		sshfs = filepath.Join(os.Getenv("ProgramFiles"), "SSHFS-Win", "bin", "sshfs-win.exe")
 	}
-	d := &drive{
-		m: m, sshfs: sshfs, sshfsSetting: setting, stateFile: ejectedFile(stateDir, m.Name),
+	return &drive{
+		m: m, sshfs: sshfs, sshfsSetting: setting,
 		changed: changed, tell: func(string) {}, wake: make(chan struct{}, 1), ended: make(chan struct{}),
 	}
-	d.ejected = fileExists(d.stateFile)
-	return d
 }
 
 func (d *drive) root() string { return d.m.DriveLetter + `:\` }
 
-func (d *drive) status() (state int, note string, ejected bool) {
+func (d *drive) status() trouble {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.state, d.note, d.ejected
+	return d.now
 }
 
 func (d *drive) mounted() bool {
@@ -76,37 +86,33 @@ func (d *drive) mounted() bool {
 	return d.up
 }
 
-// asked reports whether the person wants the drive down.
-func (d *drive) asked() bool {
+func (d *drive) stopping() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.ejected || d.gone
+	return d.gone
 }
 
-func (d *drive) set(state int, note string) {
+func (d *drive) set(now trouble) {
 	d.mu.Lock()
-	report := d.report && (state != stConnecting || note != "")
+	report := d.report && now.state != stConnecting && !d.gone
 	if report {
 		d.report = false
 	}
-	same := d.state == state && d.note == note
-	d.state, d.note = state, note
+	same := d.now == now
+	d.now = now
 	d.mu.Unlock()
 	if report {
-		switch {
-		case note != "":
-			d.tell(d.m.Name + " is not connected: " + note + ".")
-		case state == stConnected:
-			d.tell(d.m.Name + " is connected as " + d.m.DriveLetter + ":")
-		default:
-			d.tell(d.m.Name + " is ejected.")
+		if now.state == stConnected {
+			d.tell(d.m.Name + " is connected. Its files are on " + d.m.DriveLetter + ":")
+		} else {
+			d.tell(now.what + " " + now.fix)
 		}
 	}
 	if same {
 		return
 	}
-	if note != "" {
-		logf("%s: %s", d.m.Name, note)
+	if now.what != "" {
+		logf("%s: %s", d.m.Name, now.what)
 	}
 	d.changed()
 }
@@ -128,21 +134,12 @@ func (d *drive) sleep(t time.Duration) bool {
 	}
 }
 
-func (d *drive) connect() {
+// retry looks again at once and tells the person how it went.
+func (d *drive) retry() {
 	d.mu.Lock()
-	d.ejected, d.report = false, true
+	d.report = true
 	d.mu.Unlock()
-	os.Remove(d.stateFile)
-	d.kick()
-}
-
-func (d *drive) eject() {
-	d.mu.Lock()
-	d.ejected, d.report = true, true
-	d.mu.Unlock()
-	os.WriteFile(d.stateFile, nil, 0o600)
-	logf("%s: ejected", d.m.Name)
-	d.unmount()
+	d.set(trouble{})
 	d.kick()
 }
 
@@ -170,55 +167,89 @@ func (d *drive) unmount() {
 func (d *drive) run() {
 	defer close(d.ended)
 	wait := firstWait
-	rest := func() {
+	rest := func(most time.Duration) {
 		if d.sleep(wait) {
 			wait = firstWait
 		} else {
-			wait = min(wait*2, longWait)
+			wait = min(wait*2, most)
 		}
 	}
-	for {
-		d.mu.Lock()
-		gone, off := d.gone, d.ejected
-		d.mu.Unlock()
-		switch {
-		case gone:
-			return
-		case off:
-			d.set(stOff, "")
-			<-d.wake
-			wait = firstWait
-			continue
-		case letterTaken(d.m.DriveLetter):
-			d.set(stConnecting, "drive "+d.m.DriveLetter+": is in use by something else")
+	for !d.stopping() {
+		if letterTaken(d.m.DriveLetter) {
+			d.set(trouble{
+				stProblem, d.m.DriveLetter + ": is already used by another program or network drive.",
+				"Free " + d.m.DriveLetter + ": or pick another letter for " + d.m.Name + ".",
+			})
 			d.sleep(firstWait)
 			continue
 		}
-		d.set(stConnecting, "")
-		if !d.answers() {
-			if d.asked() {
-				continue
+		started := time.Now()
+		if err := d.answers(); err != nil {
+			if d.stopping() {
+				return
 			}
-			d.set(stConnecting, "the server does not answer")
-			rest()
+			logf("%s: no answer in %s: %v", d.m.Name, time.Since(started).Round(100*time.Millisecond), err)
+			d.set(noAnswer(d.m, err))
+			rest(awayWait)
 			continue
 		}
-		started := time.Now()
+		started = time.Now()
 		err := d.mountOnce()
+		if d.stopping() {
+			return
+		}
 		lasted := time.Since(started).Round(time.Second)
 		logf("%s: the mount ended after %s", d.m.Name, lasted)
-		if err != nil {
-			d.set(stConnecting, err.Error())
-		}
-		if d.asked() {
+		if err == nil { // it was up, so it is worth an early try
+			d.set(trouble{})
+			wait = firstWait
+			if lasted < time.Minute {
+				d.sleep(wait)
+			}
 			continue
 		}
-		if lasted > time.Minute {
-			wait = firstWait
+		var t trouble
+		if !errors.As(err, &t) {
+			t = trouble{stProblem, "The drive could not be started: " + err.Error() + ".", "Tetherdrive tries again by itself."}
+		}
+		d.set(t)
+		if t.state == stAway {
+			rest(awayWait)
 		} else {
-			rest()
+			rest(longWait)
 		}
 	}
+}
+
+// noAnswer puts a failed look at the server into words.
+func noAnswer(m Machine, err error) trouble {
+	var dns *net.DNSError
+	if errors.As(err, &dns) && dns.IsNotFound {
+		return trouble{stAway, "Windows can't find the address " + m.Host + ".", "Check your network or VPN. Tetherdrive keeps trying."}
+	}
+	if errors.Is(err, windows.WSAECONNREFUSED) {
+		return trouble{stAway, m.Name + " is on, but its SSH server is not running.", "Start SSH there. Tetherdrive keeps trying."}
+	}
+	return trouble{stAway, m.Name + " doesn't answer.", "Check that it is on and that your network or VPN is up. Tetherdrive keeps trying."}
+}
+
+// mountFailed puts what sshfs and ssh printed into words. The log has it all.
+func mountFailed(m Machine, out string) trouble {
+	has := func(s string) bool { return strings.Contains(out, s) }
+	switch {
+	case has("IDENTIFICATION HAS CHANGED"), has("Host key verification failed"):
+		return trouble{
+			stProblem, m.Name + " doesn't look like the same computer as before, so nothing was sent to it.",
+			"If you reinstalled it, run this once: ssh-keygen -R " + m.Host,
+		}
+	case has("Permission denied (") && has("no such identity"):
+		return trouble{stProblem, "The key file for " + m.Name + " is not on this PC.", "Correct key_file in the settings file."}
+	case has("Permission denied ("):
+		return trouble{stProblem, m.Name + " refused the sign-in as " + m.User + ".", "Check user and key_file in the settings file."}
+	case has(m.Folder + ": No such file or directory"), has(m.Folder + ": Permission denied"), has(m.Folder + ": Not a directory"):
+		return trouble{stProblem, "The folder " + m.Folder + " can't be opened on " + m.Name + ".", "Correct folder in the settings file."}
+	}
+	return trouble{stAway, "The connection to " + m.Name + " broke off before the drive was ready.", "Tetherdrive keeps trying."}
 }
 
 // letterTaken looks at the letters in use and at the network drives Windows
@@ -234,13 +265,12 @@ func letterTaken(letter string) bool {
 	return err == nil
 }
 
-// answers looks for the server for at most 5 seconds. An eject or a stop ends it
-// at once.
-func (d *drive) answers() bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+// answers looks for the server. A stop ends the look at once.
+func (d *drive) answers() error {
+	ctx, cancel := context.WithTimeout(context.Background(), dialTime)
 	defer cancel()
 	d.mu.Lock()
-	if d.ejected || d.gone {
+	if d.gone {
 		cancel()
 	}
 	d.hangUp = cancel
@@ -248,24 +278,23 @@ func (d *drive) answers() bool {
 	return reachable(ctx, d.m)
 }
 
-func reachable(ctx context.Context, m Machine) bool {
+func reachable(ctx context.Context, m Machine) error {
 	c, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(m.Host, fmt.Sprint(m.Port)))
-	if err != nil {
-		return false
+	if err == nil {
+		c.Close()
 	}
-	c.Close()
-	return true
+	return err
 }
 
-// mounted never waits more than 3 seconds, since a stalled mount can hang a
-// plain look at the drive.
-func mounted(root string) bool {
+// mounted never waits longer than limit, since a stalled mount can hang a plain
+// look at the drive.
+func mounted(root string, limit time.Duration) bool {
 	ch := make(chan bool, 1)
 	go func() { _, err := os.Stat(root); ch <- err == nil }()
 	select {
 	case ok := <-ch:
 		return ok
-	case <-time.After(3 * time.Second):
+	case <-time.After(limit):
 		return false
 	}
 }
@@ -302,21 +331,23 @@ func sshPath(p string) string {
 	return p
 }
 
-// said keeps the last thing the mount program printed, for the log and the menu.
+// said keeps what the mount program printed, for the log and for mountFailed.
 type said struct {
 	name string
 	mu   sync.Mutex
-	last string
+	all  string
 }
 
 func (s *said) Write(b []byte) (int, error) {
 	for _, t := range strings.Split(string(b), "\n") {
 		if t = strings.TrimSpace(t); t != "" && t != "The service sshfs has been started." {
 			logf("%s: %s", s.name, t)
-			s.mu.Lock()
-			s.last = t
-			s.mu.Unlock()
 		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.all) < 10_000 {
+		s.all += string(b)
 	}
 	return len(b), nil
 }
@@ -387,13 +418,13 @@ func (d *drive) mountOnce() error {
 	if err := startInJob(c, job); err != nil {
 		windows.CloseHandle(job)
 		if errors.Is(err, os.ErrNotExist) {
-			return errors.New("SSHFS-Win is not installed, or sshfs_win_path is wrong")
+			return trouble{stProblem, "SSHFS-Win, which makes the drives, is not installed.", "Install it: winget install SSHFS-Win.SSHFS-Win"}
 		}
 		return err
 	}
 	d.mu.Lock()
 	d.job = job
-	if d.ejected || d.gone { // asked while it was starting
+	if d.gone { // asked while it was starting
 		windows.TerminateJobObject(job, 1)
 	}
 	d.mu.Unlock()
@@ -402,26 +433,22 @@ func (d *drive) mountOnce() error {
 	was := d.watch(done)
 	d.mu.Lock()
 	d.job, d.up = 0, false
-	asked := d.ejected || d.gone
+	gone := d.gone
 	d.mu.Unlock()
 	windows.CloseHandle(job)
-	out.mu.Lock()
-	defer out.mu.Unlock()
-	if asked || was {
+	if gone || was {
 		return nil
 	}
-	if out.last == "" {
-		out.last = "the drive did not come up"
-	}
-	return errors.New(out.last)
+	out.mu.Lock()
+	defer out.mu.Unlock()
+	return mountFailed(d.m, out.all)
 }
 
-// watch follows a mount until it ends and reports whether it was ever up. When
-// the server stays away for about a minute the drive is taken down, since a
-// dead drive makes Explorer hang.
+// watch follows a mount until it ends and reports whether it was ever up. A
+// drive that stays silent is taken down, since a dead drive makes Explorer hang.
 func (d *drive) watch(done chan struct{}) (up bool) {
-	for range 60 {
-		if up = mounted(d.root()); up {
+	for end := time.Now().Add(mountTime); time.Now().Before(end); {
+		if up = mounted(d.root(), 3*time.Second); up {
 			break
 		}
 		select {
@@ -439,28 +466,53 @@ func (d *drive) watch(done chan struct{}) (up bool) {
 	d.mu.Lock()
 	d.up = true
 	d.mu.Unlock()
-	d.set(stConnected, "")
-	missed := 0
+	d.set(trouble{state: stConnected})
+	last := time.Now()
 	for {
 		select {
 		case <-done:
 			return true
-		case <-d.wake: // Connect was chosen, so look now
+		case <-d.wake:
 		case <-time.After(15 * time.Second):
 		}
-		if d.answers() {
-			missed = 0
-			d.set(stConnected, "")
-			continue
-		}
-		if d.asked() {
+		err := d.alive()
+		switch {
+		case d.stopping():
+			<-done
+			return true
+		case err == nil:
+			last = time.Now()
+			d.set(trouble{state: stConnected})
+		case time.Since(last) < silence:
+			d.set(trouble{
+				stSilent, d.m.Name + " has stopped answering.",
+				"If it stays silent, " + d.m.DriveLetter + ": closes and comes back by itself later.",
+			})
+		default:
+			logf("%s: taking the drive down until the server is back: %v", d.m.Name, err)
+			d.unmount()
 			<-done
 			return true
 		}
-		d.set(stConnecting, "the server does not answer")
-		if missed++; missed == 4 {
-			logf("%s: taking the drive down until the server is back", d.m.Name)
-			d.unmount()
+	}
+}
+
+// alive asks the server and the drive itself. On a slow line either can be the
+// first to answer, and one is enough.
+func (d *drive) alive() error {
+	dial, look := make(chan error, 1), make(chan bool, 1)
+	go func() { dial <- d.answers() }()
+	go func() { look <- mounted(d.root(), dialTime) }()
+	select {
+	case err := <-dial:
+		if err != nil && !d.stopping() && <-look {
+			return nil
 		}
+		return err
+	case ok := <-look:
+		if ok {
+			return nil
+		}
+		return <-dial
 	}
 }

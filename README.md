@@ -20,14 +20,27 @@ You need Windows 10 or 11, and an SSH key that already signs in to the machine w
    ```
 
 2. Download `tetherdrive.exe` from [Releases](https://github.com/Life-Experimentalist/tetherdrive/releases) and put it in a folder of its own, for example `%LOCALAPPDATA%\Programs\Tetherdrive`. It is not signed, so Windows may ask before it runs it the first time.
-3. Start it, right-click the tray icon, choose **Edit settings**, and add your machines. Changes apply within a few seconds of saving. After that, the menu of each machine switches it on or off and picks its drive letter, without the file.
-4. Tick **Start with Windows** if you want it at every sign-in.
+3. Start it, right-click the tray icon, choose **More**, **Open the settings file**, and add your machines. Changes apply within a few seconds of saving. After that you don't need the file: each machine has its own line in the menu, where you turn it on or off and pick its drive letter.
+4. Tick **Start with Windows**, also under **More**, if you want it at every sign-in.
 
 To build it yourself, with Go 1.26 or newer:
 
 ```powershell
 go build -trimpath -ldflags "-H windowsgui -s -w" -o tetherdrive.exe .
 ```
+
+## The menu
+
+The icon is green when every drive is connected, amber while one is connecting or can't be reached, red when something needs you, and grey when nothing is turned on. Each machine's line shows one of these, and its own menu says why and what to do:
+
+| Shown | Meaning |
+|---|---|
+| connected | The files are on the drive letter |
+| connecting... | Give it up to a few minutes on a slow connection |
+| not answering | The connection is silent. The drive is taken down if this lasts more than a minute |
+| can't reach it, trying again | The machine is off, or your network or VPN is down. Nothing to do here |
+| needs your attention | Only you can fix this, for example a letter in use or a wrong key |
+| off | You turned it off |
 
 ## Settings
 
@@ -58,7 +71,7 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 |---|---|---|
 | `name` | What the menu and the agents call it | needed |
 | `host`, `user` | Where to sign in, and as whom | needed |
-| `off` | Switched off: no drive, nothing for agents. The menu sets this | false |
+| `off` | Turned off: no drive, nothing for agents. The menu sets this | false |
 | `port` | SSH port | 22 |
 | `key_file` | Private key. The key stays where it is, Tetherdrive only passes its path to SSH | SSH's own default keys |
 | `folder` | The folder that becomes the drive | `/` |
@@ -105,13 +118,13 @@ These limits are for this program. An agent that also has a shell on your PC can
 
 ## Good to know
 
-- Logs are in `%LOCALAPPDATA%\Tetherdrive` (**Open logs** in the menu).
-- `tetherdrive on NAME` and `tetherdrive off NAME` switch a machine from a script, as the menu does.
+- Logs are in `%LOCALAPPDATA%\Tetherdrive` (**More**, **Open the log folder** in the menu).
+- `tetherdrive on NAME` and `tetherdrive off NAME` turn a machine on or off from a script, as the menu does.
 - The menu and these commands write the settings file again, so its layout can change. Everything in it is kept.
-- Two machines may have the same letter as long as only one is switched on. Switching the other one on in the menu offers to switch the first one off in the same step.
+- Two machines may have the same letter as long as only one is on. Turning on the other one in the menu offers to turn the first one off in the same step.
 - Starting Tetherdrive while it runs opens its menu.
 - Set `TETHERDRIVE_DIR` to keep settings and logs in another folder, and to run a second copy beside the first.
-- To remove it: untick **Start with Windows**, quit, then delete the program and the two folders above.
+- To remove it: untick **Start with Windows**, choose **Quit Tetherdrive**, then delete the program and the two folders above.
 
 ## Tests
 

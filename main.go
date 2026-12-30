@@ -12,11 +12,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var version = "0.2.1"
+var version = "0.3.0"
 
 const usage = `tetherdrive          show the tray icon and connect the drives
 tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout
-tetherdrive on NAME  switch a machine on in the settings, off NAME switches it off
+tetherdrive on NAME  turn a machine on, off NAME turns it off
 tetherdrive version  show the version`
 
 // paths gives the settings file and the folder for logs. TETHERDRIVE_DIR puts
@@ -65,9 +65,9 @@ func main() {
 	case os.Args[1] == "mcp":
 		err = serveMCP()
 	case (os.Args[1] == "on" || os.Args[1] == "off") && len(os.Args) == 3:
-		var config, state string
-		if config, state, err = paths(); err == nil {
-			err = switchMachine(config, state, os.Args[2], os.Args[1] == "on")
+		var config string
+		if config, _, err = paths(); err == nil {
+			err = switchMachine(config, os.Args[2], os.Args[1] == "on")
 		}
 	case os.Args[1] == "version":
 		fmt.Println(version)
