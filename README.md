@@ -108,7 +108,8 @@ These limits are for this program. An agent that also has a shell on your PC can
 - Logs are in `%LOCALAPPDATA%\Tetherdrive` (**Open logs** in the menu).
 - `tetherdrive on NAME` and `tetherdrive off NAME` switch a machine from a script, as the menu does.
 - The menu and these commands write the settings file again, so its layout can change. Everything in it is kept.
-- Two machines may have the same letter as long as only one is switched on.
+- Two machines may have the same letter as long as only one is switched on. Switching the other one on in the menu offers to switch the first one off in the same step.
+- Starting Tetherdrive while it runs opens its menu.
 - Set `TETHERDRIVE_DIR` to keep settings and logs in another folder, and to run a second copy beside the first.
 - To remove it: untick **Start with Windows**, quit, then delete the program and the two folders above.
 

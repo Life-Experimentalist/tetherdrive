@@ -91,3 +91,31 @@ func TestFirstRunWritesAnEmptyConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestSwapMachines(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "config.json")
+	const text = `{"machines": [
+		{"name": "one", "host": "192.0.2.1", "user": "a", "folder": "/a", "drive_letter": "Y"},
+		{"name": "two", "off": true, "host": "192.0.2.1", "user": "b", "folder": "/b", "drive_letter": "Y"}
+	]}`
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := letterHolder(c, c.Machines[1]); h.Name != "one" {
+		t.Fatalf("Y is held by %q", h.Name)
+	}
+	if err := switchMachine(file, dir, "two", true); err == nil {
+		t.Fatal("two machines share a letter")
+	}
+	if err := swapMachines(file, dir, "one", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = loadConfig(file); err != nil || !c.Machines[0].Off || c.Machines[1].Off {
+		t.Fatalf("after the swap: %+v, %v", c.Machines, err)
+	}
+}

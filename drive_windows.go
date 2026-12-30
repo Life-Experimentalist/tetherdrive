@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -39,6 +40,10 @@ type drive struct {
 	state   int
 	note    string // what is wrong, for the menu
 	ejected bool
+	up      bool               // mounted, even while the server is silent
+	report  bool               // the person asked for something and has not been told how it went
+	hangUp  context.CancelFunc // ends the look at the server that is under way
+	tell    func(string)
 	gone    bool // taken out of the settings, or the program is ending
 	job     windows.Handle
 	ended   chan struct{}
@@ -49,8 +54,10 @@ func newDrive(m Machine, sshfs, stateDir string, changed func()) *drive {
 	if sshfs == "" {
 		sshfs = filepath.Join(os.Getenv("ProgramFiles"), "SSHFS-Win", "bin", "sshfs-win.exe")
 	}
-	d := &drive{m: m, sshfs: sshfs, sshfsSetting: setting, stateFile: ejectedFile(stateDir, m.Name),
-		changed: changed, wake: make(chan struct{}, 1), ended: make(chan struct{})}
+	d := &drive{
+		m: m, sshfs: sshfs, sshfsSetting: setting, stateFile: ejectedFile(stateDir, m.Name),
+		changed: changed, tell: func(string) {}, wake: make(chan struct{}, 1), ended: make(chan struct{}),
+	}
 	d.ejected = fileExists(d.stateFile)
 	return d
 }
@@ -63,11 +70,38 @@ func (d *drive) status() (state int, note string, ejected bool) {
 	return d.state, d.note, d.ejected
 }
 
+func (d *drive) mounted() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.up
+}
+
+// asked reports whether the person wants the drive down.
+func (d *drive) asked() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.ejected || d.gone
+}
+
 func (d *drive) set(state int, note string) {
 	d.mu.Lock()
+	report := d.report && (state != stConnecting || note != "")
+	if report {
+		d.report = false
+	}
 	same := d.state == state && d.note == note
 	d.state, d.note = state, note
 	d.mu.Unlock()
+	if report {
+		switch {
+		case note != "":
+			d.tell(d.m.Name + " is not connected: " + note + ".")
+		case state == stConnected:
+			d.tell(d.m.Name + " is connected as " + d.m.DriveLetter + ":")
+		default:
+			d.tell(d.m.Name + " is ejected.")
+		}
+	}
 	if same {
 		return
 	}
@@ -96,7 +130,7 @@ func (d *drive) sleep(t time.Duration) bool {
 
 func (d *drive) connect() {
 	d.mu.Lock()
-	d.ejected = false
+	d.ejected, d.report = false, true
 	d.mu.Unlock()
 	os.Remove(d.stateFile)
 	d.kick()
@@ -104,7 +138,7 @@ func (d *drive) connect() {
 
 func (d *drive) eject() {
 	d.mu.Lock()
-	d.ejected = true
+	d.ejected, d.report = true, true
 	d.mu.Unlock()
 	os.WriteFile(d.stateFile, nil, 0o600)
 	logf("%s: ejected", d.m.Name)
@@ -125,6 +159,9 @@ func (d *drive) stop() {
 func (d *drive) unmount() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.hangUp != nil {
+		d.hangUp()
+	}
 	if d.job != 0 {
 		windows.TerminateJobObject(d.job, 1)
 	}
@@ -158,7 +195,10 @@ func (d *drive) run() {
 			continue
 		}
 		d.set(stConnecting, "")
-		if !reachable(d.m) {
+		if !d.answers() {
+			if d.asked() {
+				continue
+			}
 			d.set(stConnecting, "the server does not answer")
 			rest()
 			continue
@@ -169,6 +209,9 @@ func (d *drive) run() {
 		logf("%s: the mount ended after %s", d.m.Name, lasted)
 		if err != nil {
 			d.set(stConnecting, err.Error())
+		}
+		if d.asked() {
+			continue
 		}
 		if lasted > time.Minute {
 			wait = firstWait
@@ -191,8 +234,22 @@ func letterTaken(letter string) bool {
 	return err == nil
 }
 
-func reachable(m Machine) bool {
-	c, err := net.DialTimeout("tcp", net.JoinHostPort(m.Host, fmt.Sprint(m.Port)), 5*time.Second)
+// answers looks for the server for at most 5 seconds. An eject or a stop ends it
+// at once.
+func (d *drive) answers() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d.mu.Lock()
+	if d.ejected || d.gone {
+		cancel()
+	}
+	d.hangUp = cancel
+	d.mu.Unlock()
+	return reachable(ctx, d.m)
+}
+
+func reachable(ctx context.Context, m Machine) bool {
+	c, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(m.Host, fmt.Sprint(m.Port)))
 	if err != nil {
 		return false
 	}
@@ -218,8 +275,10 @@ func mountArgs(m Machine, knownHosts string) []string {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	opts := []string{"BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + sshPath(knownHosts),
-		"idmap=user", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", fmt.Sprintf("port=%d", m.Port)}
+	opts := []string{
+		"BatchMode=yes", "StrictHostKeyChecking=accept-new", "UserKnownHostsFile=" + sshPath(knownHosts),
+		"idmap=user", "reconnect", "ServerAliveInterval=15", "ServerAliveCountMax=3", fmt.Sprintf("port=%d", m.Port),
+	}
 	if m.KeyFile != "" {
 		opts = append(opts, "IdentityFile="+sshPath(m.KeyFile))
 	}
@@ -342,7 +401,7 @@ func (d *drive) mountOnce() error {
 	go func() { c.Wait(); close(done) }()
 	was := d.watch(done)
 	d.mu.Lock()
-	d.job = 0
+	d.job, d.up = 0, false
 	asked := d.ejected || d.gone
 	d.mu.Unlock()
 	windows.CloseHandle(job)
@@ -377,18 +436,26 @@ func (d *drive) watch(done chan struct{}) (up bool) {
 		return false
 	}
 	logf("%s: connected", d.m.Name)
+	d.mu.Lock()
+	d.up = true
+	d.mu.Unlock()
 	d.set(stConnected, "")
 	missed := 0
 	for {
 		select {
 		case <-done:
 			return true
+		case <-d.wake: // Connect was chosen, so look now
 		case <-time.After(15 * time.Second):
 		}
-		if reachable(d.m) {
+		if d.answers() {
 			missed = 0
 			d.set(stConnected, "")
 			continue
+		}
+		if d.asked() {
+			<-done
+			return true
 		}
 		d.set(stConnecting, "the server does not answer")
 		if missed++; missed == 4 {

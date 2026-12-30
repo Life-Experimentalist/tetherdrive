@@ -141,6 +141,22 @@ func loadConfig(file string) (Config, error) {
 // changeMachine changes one machine in the settings file. The file is written
 // only when the result is valid, and a file with a mistake is left alone.
 func changeMachine(file, name string, change func(*Machine)) error {
+	found := false
+	return changeMachines(file, func(m *Machine) {
+		if strings.EqualFold(m.Name, name) {
+			change(m)
+			found = true
+		}
+	}, func() error {
+		if !found {
+			return fmt.Errorf("no machine is called %q", name)
+		}
+		return nil
+	})
+}
+
+// changeMachines runs change on every machine, then writes the file in one go.
+func changeMachines(file string, change func(*Machine), check func() error) error {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -149,15 +165,11 @@ func changeMachine(file, name string, change func(*Machine)) error {
 	if err != nil {
 		return err
 	}
-	found := false
 	for i := range c.Machines {
-		if strings.EqualFold(c.Machines[i].Name, name) {
-			change(&c.Machines[i])
-			found = true
-		}
+		change(&c.Machines[i])
 	}
-	if !found {
-		return fmt.Errorf("no machine is called %q", name)
+	if err := check(); err != nil {
+		return err
 	}
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
@@ -176,6 +188,33 @@ func changeMachine(file, name string, change func(*Machine)) error {
 }
 
 func ejectedFile(stateDir, name string) string { return filepath.Join(stateDir, name+".ejected") }
+
+// letterHolder gives the machine that is switched on with the letter m wants, or
+// an empty name.
+func letterHolder(c Config, m Machine) Machine {
+	for _, x := range c.Machines {
+		if x.Name != m.Name && !x.Off && x.DriveLetter != "" && x.DriveLetter == m.DriveLetter {
+			return x
+		}
+	}
+	return Machine{}
+}
+
+// swapMachines turns one machine off and another on in one step, so that they
+// can share a drive letter.
+func swapMachines(file, stateDir, off, on string) error {
+	return changeMachines(file, func(m *Machine) {
+		switch m.Name {
+		case off:
+			m.Off = true
+		case on:
+			m.Off = false
+		}
+	}, func() error {
+		os.Remove(ejectedFile(stateDir, on))
+		return nil
+	})
+}
 
 // switchMachine turns a machine on or off. Turning it on also connects a drive
 // that was ejected.

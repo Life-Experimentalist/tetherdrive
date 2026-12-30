@@ -25,6 +25,7 @@ var (
 	pCreateWindowEx     = user32.NewProc("CreateWindowExW")
 	pDefWindowProc      = user32.NewProc("DefWindowProcW")
 	pGetMessage         = user32.NewProc("GetMessageW")
+	pDestroyWindow      = user32.NewProc("DestroyWindow")
 	pDispatchMessage    = user32.NewProc("DispatchMessageW")
 	pPostMessage        = user32.NewProc("PostMessageW")
 	pPostQuit           = user32.NewProc("PostQuitMessage")
@@ -32,6 +33,8 @@ var (
 	pAppendMenu         = user32.NewProc("AppendMenuW")
 	pTrackPopupMenu     = user32.NewProc("TrackPopupMenu")
 	pDestroyMenu        = user32.NewProc("DestroyMenu")
+	pFindWindow         = user32.NewProc("FindWindowW")
+	pAllowForeground    = user32.NewProc("AllowSetForegroundWindow")
 	pGetCursorPos       = user32.NewProc("GetCursorPos")
 	pSetForeground      = user32.NewProc("SetForegroundWindow")
 	pCreateIconIndirect = user32.NewProc("CreateIconIndirect")
@@ -105,6 +108,9 @@ type tray struct {
 	cfgErr error
 	drives []*drive
 	ending bool
+
+	loading sync.Mutex // one reload at a time
+	seen    time.Time  // the settings file that was read last
 }
 
 func u16(s string) *uint16 {
@@ -139,33 +145,40 @@ func (t *tray) changed() { pPostMessage.Call(t.wnd, wmState, 0, 0) }
 // follow applies the settings now and again each time the file changes. While
 // the file is wrong, the drives that run stay as they are.
 func (t *tray) follow() {
-	var seen time.Time
 	for ; ; time.Sleep(3 * time.Second) {
-		st, err := os.Stat(t.configFile)
-		if err == nil && st.ModTime().Equal(seen) {
-			continue
-		}
-		c, err := loadConfig(t.configFile)
-		if st, serr := os.Stat(t.configFile); serr == nil {
-			seen = st.ModTime()
-		}
-		t.mu.Lock()
-		if t.cfgErr = err; err == nil {
-			t.cfg = c
-		}
-		t.mu.Unlock()
-		if err != nil {
-			logf("%v", err)
-		} else {
-			t.apply(c)
-		}
-		t.changed()
+		t.reload("")
 	}
+}
+
+// reload applies the settings file if it is new. asked names the machine that
+// the person just changed in the menu, who is then told how it went.
+func (t *tray) reload(asked string) {
+	t.loading.Lock()
+	defer t.loading.Unlock()
+	st, err := os.Stat(t.configFile)
+	if err == nil && asked == "" && st.ModTime().Equal(t.seen) {
+		return
+	}
+	c, err := loadConfig(t.configFile)
+	if st, serr := os.Stat(t.configFile); serr == nil {
+		t.seen = st.ModTime()
+	}
+	t.mu.Lock()
+	if t.cfgErr = err; err == nil {
+		t.cfg = c
+	}
+	t.mu.Unlock()
+	if err != nil {
+		logf("%v", err)
+	} else {
+		t.apply(c, asked)
+	}
+	t.changed()
 }
 
 // apply stops the drives that changed or went, then starts the new ones. A
 // change that only concerns agents leaves the drive alone.
-func (t *tray) apply(c Config) {
+func (t *tray) apply(c Config, asked string) {
 	want := map[string]Machine{}
 	for _, m := range c.Machines {
 		if m.DriveLetter != "" && !m.Off {
@@ -192,6 +205,7 @@ func (t *tray) apply(c Config) {
 		d := keep[m.Name]
 		if d == nil {
 			d = newDrive(want[m.Name], c.SSHFSWin, t.stateDir, t.changed)
+			d.tell, d.report = t.tell, m.Name == asked
 			fresh = append(fresh, d)
 		}
 		now = append(now, d)
@@ -245,7 +259,21 @@ func setAutoStart(on bool) error {
 }
 
 func shellOpen(path string) {
-	windows.ShellExecute(0, u16("open"), u16(path), nil, nil, windows.SW_SHOWNORMAL)
+	if err := windows.ShellExecute(0, u16("open"), u16(path), nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		logf("open %s: %v", path, err)
+		warn("Windows could not open " + path + ": " + err.Error())
+	}
+}
+
+// editSettings uses Notepad where no program is set for .json files.
+func (t *tray) editSettings() {
+	if windows.ShellExecute(0, u16("open"), u16(t.configFile), nil, nil, windows.SW_SHOWNORMAL) == nil {
+		return
+	}
+	if err := windows.ShellExecute(0, u16("open"), u16("notepad.exe"), u16(`"`+t.configFile+`"`), nil, windows.SW_SHOWNORMAL); err != nil {
+		logf("open the settings: %v", err)
+		warn("Windows could not open " + t.configFile + ": " + err.Error())
+	}
 }
 
 func confirm(text string) bool {
@@ -301,7 +329,23 @@ func (t *tray) show(op uintptr) {
 	nid.Size = uint32(unsafe.Sizeof(nid))
 	u, _ := windows.UTF16FromString(tip)
 	copy(nid.Tip[:len(nid.Tip)-1], u)
-	pShellNotifyIcon.Call(op, uintptr(unsafe.Pointer(&nid)))
+	ok, _, _ := pShellNotifyIcon.Call(op, uintptr(unsafe.Pointer(&nid)))
+	if ok == 0 && op == nimModify { // the icon never came up, or was lost
+		pShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&nid)))
+	}
+}
+
+// tell shows a note by the clock. It only answers something the person chose.
+func (t *tray) tell(text string) {
+	logf("%s", text)
+	const info, noSound = 0x1, 0x10
+	nid := notifyIconData{Wnd: t.wnd, ID: 1, Flags: 0x10, InfoFlags: info | noSound}
+	nid.Size = uint32(unsafe.Sizeof(nid))
+	u, _ := windows.UTF16FromString(text)
+	copy(nid.Info[:len(nid.Info)-1], u)
+	u, _ = windows.UTF16FromString("Tetherdrive")
+	copy(nid.InfoTitle[:], u)
+	pShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
 func short(s string) string {
@@ -347,7 +391,11 @@ func (t *tray) menu() {
 		default:
 			d := drives[i]
 			s, note, ejected := d.status()
-			title += stateNames[s]
+			if ejected {
+				title += "ejected"
+			} else {
+				title += stateNames[s]
+			}
 			if note != "" {
 				add(sub, 0, short(note), nil)
 			}
@@ -365,9 +413,7 @@ func (t *tray) menu() {
 			add(sub, 0, "Eject", eject)
 			pAppendMenu.Call(sub, mfSeparator, 0, 0)
 		}
-		add(sub, on, "Switched on", func() {
-			t.change(x, "Switch it off", func() error { return switchMachine(t.configFile, t.stateDir, x.Name, x.Off) })
-		})
+		add(sub, on, "Switched on", func() { t.flip(cfg, x) })
 		letters, _, _ := pCreatePopupMenu.Call()
 		for _, l := range append([]string{""}, freeLetters(cfg, x)...) {
 			text, flags := l+":", uintptr(0)
@@ -379,7 +425,13 @@ func (t *tray) menu() {
 			}
 			add(letters, flags, text, func() {
 				if l != x.DriveLetter {
-					t.change(x, "Change it", func() error {
+					said := ""
+					if l == "" {
+						said = x.Name + " has no drive now."
+					} else if x.Off {
+						said = x.Name + " will be " + l + ": when you switch it on."
+					}
+					t.change(x, "Change it", said, func() error {
 						return changeMachine(t.configFile, x.Name, func(m *Machine) { m.DriveLetter = l })
 					})
 				}
@@ -411,9 +463,14 @@ func (t *tray) menu() {
 	add(m, checked, "Start with Windows", func() {
 		if err := setAutoStart(!auto); err != nil {
 			logf("start with Windows: %v", err)
+			warn("That could not be changed: " + err.Error())
+		} else if auto {
+			t.tell("Tetherdrive no longer starts with Windows.")
+		} else {
+			t.tell("Tetherdrive starts with Windows.")
 		}
 	})
-	add(m, 0, "Edit settings", func() { shellOpen(t.configFile) })
+	add(m, 0, "Edit settings", t.editSettings)
 	add(m, 0, "Open logs", func() { shellOpen(t.stateDir) })
 	add(m, 0, "Quit", t.quit)
 
@@ -422,6 +479,7 @@ func (t *tray) menu() {
 	pSetForeground.Call(t.wnd)
 	const returnChoice, bottom, noNotify = 0x100, 0x20, 0x80
 	n, _, _ := pTrackPopupMenu.Call(m, returnChoice|bottom|noNotify, uintptr(pt.X), uintptr(pt.Y), 0, t.wnd, 0)
+	pPostMessage.Call(t.wnd, 0, 0, 0) // without it the next menu can close at once
 	if n > 0 && acts[n-1] != nil {
 		go acts[n-1]()
 	}
@@ -442,26 +500,62 @@ func freeLetters(c Config, m Machine) (free []string) {
 	return free
 }
 
-// change runs a change to the settings, and asks first when it takes a drive
-// down that is up.
-func (t *tray) change(m Machine, what string, do func() error) {
+func (t *tray) isUp(name string) bool {
 	drives, _, _ := t.snapshot()
-	for _, d := range drives {
-		if s, _, _ := d.status(); d.m.Name == m.Name && s == stConnected &&
-			!confirm("Close any files that are open on "+d.m.DriveLetter+": first. "+what+" now?") {
-			return
-		}
+	return slices.ContainsFunc(drives, func(d *drive) bool { return d.m.Name == name && d.mounted() })
+}
+
+// change runs a change to the settings, and asks first when it takes a drive
+// down that is up. said is what to tell when no drive follows from it.
+func (t *tray) change(m Machine, what, said string, do func() error) {
+	if !t.isUp(m.Name) || confirm("Close any files that are open on "+m.DriveLetter+": first. "+what+" now?") {
+		t.save(m.Name, said, do)
 	}
+}
+
+func (t *tray) save(name, said string, do func() error) {
 	if err := do(); err != nil {
-		logf("%s: %v", m.Name, err)
+		logf("%s: %v", name, err)
 		warn(err.Error())
+		return
+	}
+	t.reload(name)
+	if said != "" {
+		t.tell(said)
+	}
+}
+
+// flip switches a machine on or off. When another machine has its letter, that
+// one is switched off in the same step.
+func (t *tray) flip(c Config, x Machine) {
+	if !x.Off {
+		t.change(x, "Switch it off", x.Name+" is switched off.", func() error {
+			return switchMachine(t.configFile, t.stateDir, x.Name, false)
+		})
+		return
+	}
+	said := ""
+	if x.DriveLetter == "" {
+		said = x.Name + " is switched on."
+	}
+	h := letterHolder(c, x)
+	if h.Name == "" {
+		t.save(x.Name, said, func() error { return switchMachine(t.configFile, t.stateDir, x.Name, true) })
+		return
+	}
+	ask := h.Name + " uses " + h.DriveLetter + ": now. Switch " + h.Name + " off and " + x.Name + " on?"
+	if t.isUp(h.Name) {
+		ask += " Close any files that are open on " + h.DriveLetter + ": first."
+	}
+	if confirm(ask) {
+		t.save(x.Name, said, func() error { return swapMachines(t.configFile, t.stateDir, h.Name, x.Name) })
 	}
 }
 
 // eject always asks first while a drive is up: a WinFsp drive has no volume lock,
 // so there is no way to tell whether a file on it is still open.
 func (t *tray) eject(d *drive) {
-	if s, _, _ := d.status(); s != stConnected || confirm("Close any files that are open on "+d.m.DriveLetter+": first. Eject it now?") {
+	if !d.mounted() || confirm("Close any files that are open on "+d.m.DriveLetter+": first. Eject it now?") {
 		d.eject()
 	}
 }
@@ -470,7 +564,7 @@ func (t *tray) quit() {
 	drives, _, _ := t.snapshot()
 	var up []string
 	for _, d := range drives {
-		if s, _, _ := d.status(); s == stConnected {
+		if d.mounted() {
 			up = append(up, d.m.DriveLetter+":")
 		}
 	}
@@ -517,18 +611,33 @@ func runTray() error {
 			return r
 		}, strings.ToLower(state))
 	}
-	if _, err := windows.CreateMutex(nil, true, u16(mutex)); err != nil {
-		return nil // it is already running
+	class, title := u16("Tetherdrive"), u16(mutex)
+	if only, err := windows.CreateMutex(nil, true, title); err != nil {
+		if only == 0 {
+			return err
+		}
+		// It is running already: open the menu of that copy. Without a window it is
+		// just ending, so wait for that and start.
+		if w, _, _ := pFindWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title))); w != 0 {
+			var pid uint32
+			windows.GetWindowThreadProcessId(windows.HWND(w), &pid)
+			pAllowForeground.Call(uintptr(pid))
+			pPostMessage.Call(w, wmTray, 0, wmLButtonUp)
+			return nil
+		}
+		if s, err := windows.WaitForSingleObject(only, 10_000); err != nil || s == uint32(windows.WAIT_TIMEOUT) {
+			warn("Tetherdrive is running already, but it does not answer. End it in Task Manager, then start it again.")
+			return nil
+		}
 	}
 	t := &tray{configFile: config, stateDir: state}
 	t.icons = [3]uintptr{makeIcon(130, 130, 130), makeIcon(230, 160, 20), makeIcon(40, 170, 80)}
 	t.taskbarMsg, _, _ = pRegisterWindowMsg.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
 
-	class := u16("Tetherdrive")
 	wc := wndClassEx{WndProc: windows.NewCallback(t.wndProc), ClassName: class}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc)))
-	t.wnd, _, err = pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(class)), 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	t.wnd, _, err = pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)), 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	if t.wnd == 0 {
 		return err
 	}
@@ -544,6 +653,7 @@ func runTray() error {
 		}
 		pDispatchMessage.Call(uintptr(unsafe.Pointer(&ms)))
 	}
+	pDestroyWindow.Call(t.wnd) // a new copy that finds no window waits for this one to end
 	t.mu.Lock()
 	t.ending = true
 	drives := t.drives
@@ -551,5 +661,6 @@ func runTray() error {
 	for _, d := range drives {
 		d.stop()
 	}
+	logf("stopped")
 	return nil
 }
