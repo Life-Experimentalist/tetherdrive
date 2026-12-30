@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"testing"
 	"time"
 )
@@ -61,6 +62,13 @@ func TestPickRoute(t *testing.T) {
 	var each routeErrors
 	if !errors.As(err, &each) || len(each) != 2 || each[0].host != "127.0.0.1" || each[1].host != "127.0.0.3" {
 		t.Error("none answers:", err)
+	}
+}
+
+func TestHostsOrder(t *testing.T) {
+	m := Machine{Host: "box.example", OtherHosts: []string{"192.0.2.7", "fe80::1"}}
+	if got := m.hosts(); !slices.Equal(got, []string{"fe80::1", "box.example", "192.0.2.7"}) {
+		t.Error(got)
 	}
 }
 

@@ -113,7 +113,7 @@ func parseConfig(b []byte) (Config, error) {
 			if !hostRe.MatchString(h) {
 				return c, fmt.Errorf("%s: %q in other_hosts is not a valid address", m.Name, h)
 			}
-			if slices.Contains(m.hosts()[:i+1], h) {
+			if h == m.Host || slices.Contains(m.OtherHosts[:i], h) {
 				return c, fmt.Errorf("%s: the address %s is there twice", m.Name, h)
 			}
 		}

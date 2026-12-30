@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -46,8 +47,20 @@ func (e routeErrors) Error() string {
 	return strings.Join(s, "; ")
 }
 
-// hosts gives every address of the machine, the preferred one first.
-func (m Machine) hosts() []string { return append([]string{m.Host}, m.OtherHosts...) }
+// hosts gives every address of the machine, the preferred one first. A
+// link-local address only works on the same network, so it is the shortest way
+// there is and goes before host.
+func (m Machine) hosts() []string {
+	var near, far []string
+	for _, h := range append([]string{m.Host}, m.OtherHosts...) {
+		if ip, err := netip.ParseAddr(h); err == nil && ip.IsLinkLocalUnicast() {
+			near = append(near, h)
+		} else {
+			far = append(far, h)
+		}
+	}
+	return append(near, far...)
+}
 
 // keyAlias makes ssh check another address against the key it knows for the
 // first one, so a stranger at that address is never taken for this machine.

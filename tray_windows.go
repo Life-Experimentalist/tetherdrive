@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -265,15 +266,21 @@ func shellOpen(path string) {
 	}
 }
 
-// editSettings uses Notepad where no program is set for .json files.
+// editSettings always uses Notepad. Without a program set for .json files,
+// Windows says it opened the file and shows nothing, or only asks which program
+// to use.
 func (t *tray) editSettings() {
-	if windows.ShellExecute(0, u16("open"), u16(t.configFile), nil, nil, windows.SW_SHOWNORMAL) == nil {
-		return
+	notepad := "notepad.exe"
+	if dir, err := windows.GetSystemDirectory(); err == nil {
+		notepad = filepath.Join(dir, notepad)
 	}
-	if err := windows.ShellExecute(0, u16("open"), u16("notepad.exe"), u16(`"`+t.configFile+`"`), nil, windows.SW_SHOWNORMAL); err != nil {
+	c := exec.Command(notepad, t.configFile)
+	if err := c.Start(); err != nil {
 		logf("open the settings: %v", err)
 		warn("Windows could not open " + t.configFile + ": " + err.Error())
+		return
 	}
+	go c.Wait() // lets go of the process once Notepad is closed
 }
 
 func confirm(text string) bool {
