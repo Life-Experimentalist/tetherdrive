@@ -51,6 +51,7 @@ const (
 	wmState     = 0x8002
 	wmQuit      = 0x8003
 	wmCall      = 0x8004
+	wmShow      = 0x8005 // from a second start
 
 	nimAdd, nimModify, nimDelete = 0, 1, 2
 )
@@ -739,12 +740,14 @@ func (t *tray) quit() {
 func (t *tray) wndProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case wmTray:
-		switch {
-		case w == 1: // a second start asks for the panel
-			t.panel.open()
-		case l == wmRButtonUp || l == wmLButtonUp:
+		// w is the number of the icon and l what the mouse did on it, moving over
+		// it included.
+		if l == wmRButtonUp || l == wmLButtonUp {
 			t.panel.toggleOpen()
 		}
+		return 0
+	case wmShow:
+		t.panel.open()
 		return 0
 	case wmState:
 		t.show(nimModify)
@@ -796,7 +799,7 @@ func runTray() error {
 			var pid uint32
 			windows.GetWindowThreadProcessId(windows.HWND(w), &pid)
 			pAllowForeground.Call(uintptr(pid))
-			pPostMessage.Call(w, wmTray, 1, wmLButtonUp)
+			pPostMessage.Call(w, wmShow, 0, 0)
 			return nil
 		}
 		if s, err := windows.WaitForSingleObject(only, 10_000); err != nil || s == uint32(windows.WAIT_TIMEOUT) {
