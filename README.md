@@ -38,10 +38,23 @@ The icon is green when every drive is connected, amber while one is connecting o
 |---|---|
 | connected | The files are on the drive letter. If the machine has several addresses, its menu says which one is in use |
 | connecting... | Give it up to a few minutes on a slow connection |
-| not answering | The connection is silent. The drive is taken down if this lasts more than a minute |
+| not answering | The connection is silent. The drive is taken down if this lasts more than a few seconds |
 | can't reach it, trying again | The machine is off, or your network or VPN is down. Its menu says what happened at each address |
 | needs your attention | Only you can fix this, for example a letter in use or a wrong key |
 | off | You turned it off |
+
+## When a machine is away
+
+Windows waits for a drive that doesn't answer, and This PC hangs with it. So a drive that goes silent is taken down after about 6 seconds, and a small stand-in takes its letter until the machine is back:
+
+- It is called `NAME (disconnected)` in This PC and answers at once, because it runs on your PC.
+- It holds one note that says what is wrong. Everything else gives "The network location cannot be reached" instead of "not found".
+- It refuses every save, so nothing can end up in a place that goes away.
+- When Explorer is sent to a path on it, a notification says that the machine is disconnected.
+
+The real drive comes back by itself once the server answers within 3 seconds.
+
+An Explorer window that asks for something in the moment the connection breaks still waits for those few seconds. During a big copy the server may answer slowly, so a drive whose server still takes new connections gets 30 seconds. The text in Explorer's own error message comes from Windows and can't be changed.
 
 ## Settings
 
@@ -89,7 +102,7 @@ The first time a drive connects to a new machine, its host key is accepted and r
 
 ### Several addresses
 
-With `other_hosts`, `host` is tried first and the others two seconds later, or at once if `host` fails. The first one where an SSH server answers is used. When the address in use stops answering twice in a row and another one works, the drive closes and opens again through that one, usually within a minute. Files that are open at that moment have to be opened again. It then stays there for as long as that address works.
+With `other_hosts`, `host` is tried first and the others two seconds later, or at once if `host` fails. The first one where an SSH server answers is used. When the address in use stops answering and another one works, the drive closes and opens again through that one, usually within half a minute. Files that are open at that moment have to be opened again. It then stays there for as long as that address works.
 
 All the addresses must lead to the same machine, on the same port. The others are checked against the host key known for `host`, so connect through `host` once first. A different machine at one of them, as can happen on somebody else's network, is left out.
 

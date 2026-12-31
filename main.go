@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var version = "0.4.0"
+var version = "0.5.0"
 
 const usage = `tetherdrive          show the tray icon and connect the drives
 tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout
@@ -69,6 +69,8 @@ func main() {
 		if config, _, err = paths(); err == nil {
 			err = switchMachine(config, os.Args[2], os.Args[1] == "on")
 		}
+	case os.Args[1] == "placeholder" && len(os.Args) == 4: // started by the tray
+		err = servePlaceholder(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
 	case os.Args[1] == "version":
 		fmt.Println(version)
 	default:

@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pkg/sftp v1.13.13
+	github.com/winfsp/cgofuse v1.6.0
 	golang.org/x/sys v0.47.0
 )
 
