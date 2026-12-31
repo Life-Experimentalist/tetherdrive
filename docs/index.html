@@ -27,6 +27,7 @@ header nav{display:flex;gap:22px}
 .sky{overflow:hidden;background:radial-gradient(120% 90% at 72% 30%,var(--field),var(--deep) 70%)}
 h1{font-size:clamp(2.6rem,6.4vw,5.2rem);line-height:.98;font-weight:800;font-stretch:80%;letter-spacing:-.015em;max-width:13ch}
 h1,h2{text-wrap:balance}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
 h2{font-size:clamp(1.8rem,3.6vw,2.7rem);line-height:1.08;font-weight:750;font-stretch:85%;margin-bottom:14px}
 h3{font-size:1.2rem;font-weight:700;margin-bottom:6px}
 p{max-width:62ch}
@@ -177,11 +178,11 @@ footer{padding:34px 0 46px;border-top:1px solid var(--line);color:var(--soft);di
     <h2>Install</h2>
     <p class="dim">Windows 10 or 11, and an SSH key that already signs in to the other machine without asking for a password.</p>
     <ol>
-      <li><h3>Add the two programs that do the mounting</h3>
-<pre>winget install WinFsp.WinFsp
-winget install SSHFS-Win.SSHFS-Win</pre></li>
-      <li><h3>Download tetherdrive.exe</h3><p class="dim">Get it from the <a href="https://github.com/Life-Experimentalist/tetherdrive/releases/latest">latest release</a> and put it in a folder of its own. It is not signed, so Windows may ask before the first run.</p></li>
-      <li><h3>Start it and add your machine</h3><p class="dim">Click the tray icon, fill in the address and user, and pick a drive letter. Saving connects it.</p></li>
+      <li><h3>Run one line in PowerShell</h3>
+<pre>irm https://tetherdrive.vkrishna04.me/install.ps1 | iex</pre><p class="dim">It adds WinFsp and SSHFS-Win if they are missing, downloads the latest release, checks it against its checksum and starts it. Run it again to update. <a href="install.ps1">Read the script</a> first if you like.</p></li>
+      <li><h3>Or compile it yourself</h3>
+<pre>&amp; ([scriptblock]::Create((irm https://tetherdrive.vkrishna04.me/install.ps1))) -FromSource</pre><p class="dim">The same steps, but Go builds the program on your PC. The program is not code signed, and Smart App Control or a strict antivirus may block it either way.</p></li>
+      <li><h3>Add your machine</h3><p class="dim">Click the tray icon, fill in the address and user, and pick a drive letter. Saving connects it.</p></li>
     </ol>
   </div>
 </section>

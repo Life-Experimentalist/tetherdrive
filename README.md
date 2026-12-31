@@ -13,24 +13,33 @@ Website: <https://tetherdrive.vkrishna04.me>
 
 ## Install
 
-You need Windows 10 or 11, and an SSH key that already signs in to the machine without asking for a password.
+You need Windows 10 or 11, and an SSH key that already signs in to the machine without asking for a password. In PowerShell:
 
-1. Install the two programs that do the mounting:
+```powershell
+irm https://tetherdrive.vkrishna04.me/install.ps1 | iex
+```
 
-   ```powershell
-   winget install WinFsp.WinFsp
-   winget install SSHFS-Win.SSHFS-Win
-   ```
+The [script](docs/install.ps1) adds WinFsp and SSHFS-Win through winget if they are missing, downloads the latest release, checks it against the release's SHA-256, puts it in `%LOCALAPPDATA%\Programs\Tetherdrive` and starts it. Run it again to update: it replaces the same copy, warns about copies running from elsewhere, and keeps **Start with Windows** pointing at it.
 
-2. Download `tetherdrive.exe` from [Releases](https://github.com/Life-Experimentalist/tetherdrive/releases) and put it in a folder of its own, for example `%LOCALAPPDATA%\Programs\Tetherdrive`. It is not signed, so Windows may ask before it runs it the first time.
-3. Start it, click the tray icon, press **+** and fill in your machine. **Save** connects it.
-4. Turn on **Start with Windows** under **Settings** (the gear) if you want it at every sign-in.
+The program is not code signed. A download made by the script carries no web mark, so SmartScreen does not ask about it. A PC with Smart App Control or a strict antivirus may still block it.
 
-To build it yourself, with Go 1.26 or newer:
+To compile it on your own PC instead of downloading a binary (needs Go 1.26 or newer):
+
+```powershell
+& ([scriptblock]::Create((irm https://tetherdrive.vkrishna04.me/install.ps1))) -FromSource
+```
+
+Then click the tray icon, press **+** and fill in your machine. **Save** connects it. Turn on **Start with Windows** under **Settings** (the gear) if you want it at every sign-in.
+
+From a clone:
 
 ```powershell
 go build -trimpath -ldflags "-H windowsgui -s -w" -o tetherdrive.exe .
 ```
+
+### A skill for AI agents
+
+From version 0.6.0, `tetherdrive skill` writes [a skill](skills/tetherdrive/SKILL.md) that tells an agent how to work with the drives, into `.claude\skills` and `.agents\skills` in your user folder. It carries the version of the program, and Tetherdrive rewrites it at every start, so an update brings the skill with it.
 
 ## The panel
 
