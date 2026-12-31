@@ -170,6 +170,17 @@ func changeMachine(file, name string, change func(*Machine)) error {
 
 // changeMachines runs change on every machine, then writes the file in one go.
 func changeMachines(file string, change func(*Machine), check func() error) error {
+	return editConfig(file, func(c *Config) error {
+		for i := range c.Machines {
+			change(&c.Machines[i])
+		}
+		return check()
+	})
+}
+
+// editConfig changes the settings file. It is written only when the result is
+// valid, and a file with a mistake is left alone.
+func editConfig(file string, edit func(*Config) error) error {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -178,10 +189,7 @@ func changeMachines(file string, change func(*Machine), check func() error) erro
 	if err != nil {
 		return err
 	}
-	for i := range c.Machines {
-		change(&c.Machines[i])
-	}
-	if err := check(); err != nil {
+	if err := edit(&c); err != nil {
 		return err
 	}
 	var out bytes.Buffer
@@ -198,6 +206,40 @@ func changeMachines(file string, change func(*Machine), check func() error) erro
 		return err
 	}
 	return os.Rename(file+".new", file)
+}
+
+func indexMachine(c *Config, name string) (int, error) {
+	i := slices.IndexFunc(c.Machines, func(m Machine) bool { return strings.EqualFold(m.Name, name) })
+	if i < 0 {
+		return i, fmt.Errorf("no machine is called %q", name)
+	}
+	return i, nil
+}
+
+// saveMachine puts m in the place of the machine called old, or adds it when old
+// is empty.
+func saveMachine(file, old string, m Machine) error {
+	return editConfig(file, func(c *Config) error {
+		if old == "" {
+			c.Machines = append(c.Machines, m)
+			return nil
+		}
+		i, err := indexMachine(c, old)
+		if err == nil {
+			c.Machines[i] = m
+		}
+		return err
+	})
+}
+
+func removeMachine(file, name string) error {
+	return editConfig(file, func(c *Config) error {
+		i, err := indexMachine(c, name)
+		if err == nil {
+			c.Machines = slices.Delete(c.Machines, i, i+1)
+		}
+		return err
+	})
 }
 
 // letterHolder gives the machine that is switched on with the letter m wants, or

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -30,16 +31,13 @@ var (
 	pDispatchMessage    = user32.NewProc("DispatchMessageW")
 	pPostMessage        = user32.NewProc("PostMessageW")
 	pPostQuit           = user32.NewProc("PostQuitMessage")
-	pCreatePopupMenu    = user32.NewProc("CreatePopupMenu")
-	pAppendMenu         = user32.NewProc("AppendMenuW")
-	pTrackPopupMenu     = user32.NewProc("TrackPopupMenu")
-	pDestroyMenu        = user32.NewProc("DestroyMenu")
 	pFindWindow         = user32.NewProc("FindWindowW")
 	pAllowForeground    = user32.NewProc("AllowSetForegroundWindow")
 	pGetCursorPos       = user32.NewProc("GetCursorPos")
 	pSetForeground      = user32.NewProc("SetForegroundWindow")
 	pCreateIconIndirect = user32.NewProc("CreateIconIndirect")
 	pRegisterWindowMsg  = user32.NewProc("RegisterWindowMessageW")
+	pGetSystemMetrics   = user32.NewProc("GetSystemMetrics")
 	pShellNotifyIcon    = shell32.NewProc("Shell_NotifyIconW")
 	pCreateBitmap       = gdi32.NewProc("CreateBitmap")
 	pDeleteObject       = gdi32.NewProc("DeleteObject")
@@ -52,10 +50,9 @@ const (
 	wmTray      = 0x8001
 	wmState     = 0x8002
 	wmQuit      = 0x8003
+	wmCall      = 0x8004
 
 	nimAdd, nimModify, nimDelete = 0, 1, 2
-
-	mfGrey, mfChecked, mfPopup, mfSeparator = 0x1, 0x8, 0x10, 0x800
 )
 
 type wndClassEx struct {
@@ -100,12 +97,14 @@ type iconInfo struct {
 type tray struct {
 	wnd        uintptr
 	icons      [4]uintptr
+	panel      *panel
 	taskbarMsg uintptr
 	configFile string
 	stateDir   string
 
 	mu     sync.Mutex
 	cfg    Config
+	queue  []func() // work for the thread of the message loop
 	cfgErr error
 	drives []*drive
 	ending bool
@@ -283,7 +282,8 @@ func (t *tray) editSettings() {
 	go c.Wait() // lets go of the process once Notepad is closed
 }
 
-func confirm(text string) bool {
+// confirmBox is for when there is no panel to ask in.
+func confirmBox(text string) bool {
 	const yes = 6
 	r, _ := windows.MessageBox(0, u16(text), u16("Tetherdrive"),
 		windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
@@ -295,21 +295,38 @@ func warn(text string) {
 		windows.MB_OK|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 }
 
-// makeIcon draws a filled circle.
-func makeIcon(r, g, b byte) uintptr {
-	const n = 32
-	px := make([]byte, n*n*4)
-	for y := range n {
-		for x := range n {
-			dx, dy := float64(x)-15.5, float64(y)-15.5
-			if dx*dx+dy*dy <= 14*14 {
-				copy(px[(y*n+x)*4:], []byte{b, g, r, 255})
-			}
+// makeIcon draws a state as the panel does, at the size of the icons by the clock.
+func makeIcon(state int) uintptr {
+	const smallIcon = 49
+	got, _, _ := pGetSystemMetrics.Call(smallIcon)
+	n := max(int(got), 16)
+	const units = 14.0
+	c := newCanvas(float64(n) / units)
+	defer c.free()
+	c.size(n, n)
+	t := theme{card: 0xffffff, good: 0x1e9e43, warn: 0xd98a00, bad: 0xd2322d, track: 0x9a9a9a}
+	whole := box{0, 0, units, units}
+	edge := c.rounded(whole, units/2)
+	fill := map[int]rgb{stConnected: t.good, stConnecting: t.warn, stProblem: t.bad, stOff: t.track}[state]
+	c.fill(whole, 0, fill) // so the smooth edge does not mix with black
+	if state != stOff {
+		status(c, t, whole, state)
+	} else {
+		width := 2.4 * c.scale
+		edge = func(x, y float64) float64 {
+			d := c.rounded(whole, units/2)(x, y)
+			return max(d, -d-width)
 		}
 	}
-	mask := make([]byte, n*n/8)
-	color, _, _ := pCreateBitmap.Call(n, n, 1, 32, uintptr(unsafe.Pointer(&px[0])))
-	bits, _, _ := pCreateBitmap.Call(n, n, 1, 1, uintptr(unsafe.Pointer(&mask[0])))
+	pGdiFlush.Call()
+	for y := range n {
+		for x := range n {
+			c.px[(y*n+x)*4+3] = byte(255 * min(max(0.5-edge(float64(x)+0.5, float64(y)+0.5), 0), 1))
+		}
+	}
+	mask := make([]byte, n*n/8+n*2)
+	color, _, _ := pCreateBitmap.Call(uintptr(n), uintptr(n), 1, 32, uintptr(unsafe.Pointer(&c.px[0])))
+	bits, _, _ := pCreateBitmap.Call(uintptr(n), uintptr(n), 1, 1, uintptr(unsafe.Pointer(&mask[0])))
 	ii := iconInfo{IsIcon: 1, Mask: bits, Color: color}
 	h, _, _ := pCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
 	pDeleteObject.Call(color)
@@ -317,7 +334,7 @@ func makeIcon(r, g, b byte) uintptr {
 	return h
 }
 
-// stateNames are the words for a state, the same in the menu and by the icon.
+// stateNames are the words for a state, the same in the panel and by the icon.
 var stateNames = [...]string{"connecting...", "connected", "not answering", "can't reach it, trying again", "needs your attention"}
 
 const (
@@ -361,6 +378,15 @@ func (t *tray) show(op uintptr) {
 	if cfgErr == nil && len(drives) == 0 {
 		tip += "\nNo drive is turned on"
 	}
+	if len(utf16.Encode([]rune(tip))) > 127 { // Windows cuts it there
+		up := 0
+		for _, d := range drives {
+			if d.status().state == stConnected {
+				up++
+			}
+		}
+		tip = fmt.Sprintf("Tetherdrive\n%d of %d drives connected", up, len(drives))
+	}
 	nid := notifyIconData{Wnd: t.wnd, ID: 1, Flags: 0x7, CallbackMessage: wmTray, Icon: t.icons[colour(drives, cfgErr != nil)]}
 	nid.Size = uint32(unsafe.Sizeof(nid))
 	u, _ := windows.UTF16FromString(tip)
@@ -384,186 +410,240 @@ func (t *tray) tell(text string) {
 	pShellNotifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
-// wrap breaks a sentence into lines that a menu can show.
-func wrap(s string) (lines []string) {
-	line := ""
-	for _, w := range strings.Fields(s) {
-		if line != "" && len(line)+len(w) > 60 {
-			lines, line = append(lines, line), ""
-		}
-		line = strings.TrimSpace(line + " " + w)
-	}
-	return append(lines, line)
+// post has f run on the thread of the message loop, which owns the windows.
+func (t *tray) post(f func()) {
+	t.mu.Lock()
+	t.queue = append(t.queue, f)
+	t.mu.Unlock()
+	pPostMessage.Call(t.wnd, wmCall, 0, 0)
 }
 
-func (t *tray) menu() {
-	drives, cfg, cfgErr := t.snapshot()
-	var acts []func()
-	add := func(menu, flags uintptr, text string, act func()) {
-		if act == nil {
-			flags |= mfGrey
+func (t *tray) runPosted() {
+	for {
+		t.mu.Lock()
+		if len(t.queue) == 0 {
+			t.mu.Unlock()
+			return
 		}
-		acts = append(acts, act)
-		pAppendMenu.Call(menu, flags, uintptr(len(acts)), uintptr(unsafe.Pointer(u16(strings.ReplaceAll(text, "&", "&&")))))
+		f := t.queue[0]
+		t.queue = t.queue[1:]
+		t.mu.Unlock()
+		f()
 	}
-	explain := func(menu uintptr, text ...string) {
-		for _, x := range text {
-			for _, l := range wrap(x) {
-				add(menu, 0, l, nil)
-			}
-		}
-		pAppendMenu.Call(menu, mfSeparator, 0, 0)
-	}
-	below := func(menu uintptr, title string) uintptr {
-		sub, _, _ := pCreatePopupMenu.Call()
-		pAppendMenu.Call(menu, mfPopup, sub, uintptr(unsafe.Pointer(u16(title))))
-		return sub
-	}
-	m, _, _ := pCreatePopupMenu.Call()
-	defer pDestroyMenu.Call(m) // takes the submenus with it
+}
 
+// capital starts a sentence.
+func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
+func (t *tray) listData(p *panel) listData {
+	drives, cfg, cfgErr := t.snapshot()
+	d := listData{
+		failed: p.failed, note: p.wifi, file: t.editSettings,
+		add: func() {
+			m := Machine{}
+			free := letterChoices(cfg, m, letterTaken)
+			if len(free) > 0 {
+				m.DriveLetter = free[len(free)-1]
+			}
+			p.form = newForm(m, "")
+			p.goTo(onForm)
+		},
+		settings: func() { p.goTo(onSettings) },
+	}
 	if cfgErr != nil {
-		add(m, 0, "The settings file has a mistake:", nil)
-		explain(m, cfgErr.Error())
-	}
-	if len(cfg.Machines) == 0 && cfgErr == nil {
-		explain(m, "No machines yet. Add the first one in the settings file.")
-	}
-	if len(cfg.Machines) == 0 || cfgErr != nil {
-		add(m, 0, "Open the settings file", t.editSettings)
-		pAppendMenu.Call(m, mfSeparator, 0, 0)
+		d.problem = capital(cfgErr.Error()) + "."
 	}
 	for _, x := range cfg.Machines {
-		t.machineMenu(cfg, x, drives, below, add, explain, m)
+		d.rows = append(d.rows, t.row(p, cfg, x, drives))
 	}
-	if len(cfg.Machines) > 0 {
-		pAppendMenu.Call(m, mfSeparator, 0, 0)
+	return d
+}
+
+// row says how one machine stands and offers only what makes sense now.
+func (t *tray) row(p *panel, cfg Config, x Machine, drives []*drive) row {
+	r := row{m: x, toggle: func() { t.turnOff(x) }, edit: func() { t.edit(x.Name) }}
+	letter := ""
+	if x.DriveLetter != "" {
+		letter = x.DriveLetter + ": · "
 	}
-	more := below(m, "More")
-	var opened []string
+	i := slices.IndexFunc(drives, func(d *drive) bool { return d.m.Name == x.Name })
+	switch {
+	case x.Off:
+		r.state, r.line = stOff, letter+"Off"
+		r.toggle = func() { t.turnOn(cfg, x) }
+	case x.DriveLetter == "":
+		r.state, r.line = stOff, "On, no drive letter"
+		r.notes = []string{"Choose a letter to see its files in Explorer."}
+	case i < 0: // between two settings
+		r.state, r.line = stConnecting, letter+capital(stateNames[stConnecting])
+	default:
+		d := drives[i]
+		now := d.status()
+		r.state, r.line = now.state, letter+capital(stateNames[now.state])
+		switch now.state {
+		case stConnected:
+			if x.ReadOnly {
+				r.line += ", read only"
+			}
+			if x.OtherHosts != nil {
+				r.line += " through " + d.route().String()
+			}
+		case stConnecting:
+			r.notes = []string{"This can take a minute on a slow connection."}
+		default:
+			r.notes = []string{now.what, now.fix}
+		}
+		if d.mounted() {
+			r.open = func() { p.close(); shellOpen(d.root()) }
+		}
+		if now.state == stAway || now.state == stProblem {
+			r.retry = d.retry
+		}
+	}
+	return r
+}
+
+func (t *tray) settingsData(p *panel) settingsData {
+	_, cfg, _ := t.snapshot()
+	auto := autoStartOn()
+	d := settingsData{
+		auto: auto, version: version, failed: p.failed, file: t.editSettings,
+		back: p.back,
+		logs: func() { p.close(); shellOpen(t.stateDir) },
+		quit: t.quit,
+		toggleAuto: func() {
+			if err := setAutoStart(!auto); err != nil {
+				logf("start with Windows: %v", err)
+				p.failed = "Start with Windows: " + err.Error() + "."
+			} else {
+				p.failed = ""
+			}
+			p.refresh()
+		},
+	}
 	for _, x := range cfg.Machines {
 		if !x.Off && x.Agents.Enabled && len(x.Agents.Folders) > 0 {
 			how := "read"
 			if x.Agents.Write && !x.ReadOnly {
 				how = "read and write"
 			}
-			opened = append(opened, "AI agents may "+how+" some folders on "+x.Name+".")
+			d.agents = append(d.agents, "AI agents may "+how+" some folders on "+x.Name+".")
 		}
 	}
-	if opened != nil {
-		explain(more, opened...)
+	return d
+}
+
+// edit opens the form with what the file says, without the usual values filled
+// in, so that saving does not add them.
+func (t *tray) edit(name string) {
+	p := t.panel
+	b, err := os.ReadFile(t.configFile)
+	var c Config
+	if err == nil {
+		c, err = decodeConfig(b)
 	}
-	auto, checked := autoStartOn(), uintptr(0)
-	if auto {
-		checked = mfChecked
+	i := slices.IndexFunc(c.Machines, func(m Machine) bool { return m.Name == name })
+	if err != nil || i < 0 {
+		t.editSettings()
+		return
 	}
-	add(more, checked, "Start with Windows", func() {
-		if err := setAutoStart(!auto); err != nil {
-			logf("start with Windows: %v", err)
-			warn("That could not be changed: " + err.Error())
-		} else if auto {
-			t.tell("Tetherdrive will no longer start by itself when you sign in.")
-		} else {
-			t.tell("Tetherdrive will start by itself when you sign in.")
+	m := c.Machines[i]
+	m.DriveLetter = strings.TrimSuffix(strings.ToUpper(m.DriveLetter), ":")
+	p.form = newForm(m, name)
+	p.goTo(onForm)
+}
+
+func (t *tray) formData(p *panel) formData {
+	f := p.form
+	_, cfg, _ := t.snapshot()
+	self := f.base
+	self.Name = f.old
+	return formData{
+		f: f, letters: letterChoices(cfg, self, letterTaken),
+		back: p.back,
+		pick: func(l string) { f.letter = l; p.refresh() },
+		flip: func(b *bool) { *b = !*b; p.refresh() },
+		browse: func() {
+			if file := p.pickFile("Choose the private key", f.text[fKey]); file != "" {
+				f.text[fKey] = file
+				if c := p.controls[fKey]; c != nil {
+					pSetWindowText.Call(c.wnd, uintptr(unsafe.Pointer(u16(file))))
+				}
+			}
+		},
+		save:   t.saveForm,
+		remove: func() { t.remove(f.old) },
+	}
+}
+
+func (t *tray) saveForm() {
+	p := t.panel
+	f := p.form
+	if f == nil {
+		return
+	}
+	m := f.machine()
+	// An existing machine whose drive is in the way of a new letter is turned off
+	// rather than refused.
+	_, cfg, _ := t.snapshot()
+	if h := letterHolder(cfg, m); !m.Off && h.Name != "" && h.Name != f.old {
+		m.Off = true
+	}
+	do := func() {
+		if err := saveMachine(t.configFile, f.old, m); err != nil {
+			logf("save %s: %v", m.Name, err)
+			f.failed = capital(err.Error()) + "."
+			p.scroll = 0
+			p.refresh()
+			return
 		}
+		p.form = nil
+		p.goTo(onList)
+		said := ""
+		if m.Off {
+			said = m.Name + " is saved. It is off."
+		}
+		t.applyChange(m.Name, said)
+	}
+	if f.old != "" && t.isUp(f.old) && !sameMount(f.base, m) {
+		p.question("Save "+m.Name+"?", f.base.DriveLetter+": closes and opens again with the new settings.\n\n"+closeFirst+f.base.DriveLetter+": first.", "Save", do)
+		return
+	}
+	do()
+}
+
+func (t *tray) remove(name string) {
+	p := t.panel
+	text := "It goes from this list and its drive goes away. Nothing on " + name + " is deleted."
+	if t.isUp(name) {
+		text += "\n\n" + closeFirst + "its drive first."
+	}
+	p.question("Remove "+name+"?", text, "Remove", func() {
+		if err := removeMachine(t.configFile, name); err != nil {
+			t.fail(name, err)
+			return
+		}
+		p.form = nil
+		p.goTo(onList)
+		t.applyChange(name, name+" is removed.")
 	})
-	add(more, 0, "Open the settings file", t.editSettings)
-	add(more, 0, "Open the log folder", func() { shellOpen(t.stateDir) })
-	pAppendMenu.Call(more, mfSeparator, 0, 0)
-	add(more, 0, "Version "+version, nil)
-	add(m, 0, "Quit Tetherdrive", t.quit)
-
-	var pt point
-	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	pSetForeground.Call(t.wnd)
-	const returnChoice, bottom, noNotify = 0x100, 0x20, 0x80
-	n, _, _ := pTrackPopupMenu.Call(m, returnChoice|bottom|noNotify, uintptr(pt.X), uintptr(pt.Y), 0, t.wnd, 0)
-	pPostMessage.Call(t.wnd, 0, 0, 0) // without it the next menu can close at once
-	if n > 0 && acts[n-1] != nil {
-		go acts[n-1]()
-	}
 }
 
-// machineMenu adds one machine: its state in the title, and below it what that
-// means and only the actions that make sense now.
-func (t *tray) machineMenu(cfg Config, x Machine, drives []*drive, below func(uintptr, string) uintptr,
-	add func(menu, flags uintptr, text string, act func()), explain func(uintptr, ...string), m uintptr,
-) {
-	title := x.Name
-	if x.DriveLetter != "" {
-		title += " (" + x.DriveLetter + ":)"
+// applyChange takes up a change just written. Changes are written on the thread of the
+// message loop, one at a time, and applied beside it since that can take long.
+func (t *tray) applyChange(name, said string) {
+	if c, err := loadConfig(t.configFile); err == nil {
+		t.mu.Lock()
+		t.cfg, t.cfgErr = c, nil
+		t.mu.Unlock()
 	}
-	i := slices.IndexFunc(drives, func(d *drive) bool { return d.m.Name == x.Name })
-	turnOff := func(sub uintptr) { add(sub, 0, "Turn off", func() { t.turnOff(x) }) }
-	var sub uintptr
-	switch {
-	case x.Off:
-		sub = below(m, title+"  off")
-		add(sub, 0, "Turn on", func() { t.turnOn(cfg, x) })
-	case i < 0 && x.DriveLetter == "":
-		sub = below(m, title+"  no drive letter")
-		explain(sub, "Choose a letter to see its files in Explorer.")
-		turnOff(sub)
-	case i < 0: // between two settings
-		sub = below(m, title+"  "+stateNames[stConnecting])
-		turnOff(sub)
-	default:
-		d := drives[i]
-		now := d.status()
-		sub = below(m, title+"  "+stateNames[now.state])
-		switch now.state {
-		case stConnected:
-			how := "Shows the folder " + x.Folder
-			if x.ReadOnly {
-				how += ", read only"
-			}
-			if r := d.route(); x.OtherHosts != nil {
-				explain(sub, how, "Connected through "+r.String())
-			} else {
-				explain(sub, how)
-			}
-		case stConnecting:
-			explain(sub, "This can take a minute on a slow connection.")
-		default:
-			explain(sub, now.what, now.fix)
+	t.panel.refresh()
+	go func() {
+		t.reload(name)
+		if said != "" {
+			t.tell(said)
 		}
-		if note := wifiNote(wifiSignal()); note != "" {
-			explain(sub, note)
-		}
-		if d.mounted() {
-			add(sub, 0, "Open "+x.DriveLetter+": in Explorer", func() { shellOpen(d.root()) })
-		}
-		if now.state == stAway || now.state == stProblem {
-			add(sub, 0, "Try again now", d.retry)
-		}
-		if strings.Contains(now.fix, "settings file") {
-			add(sub, 0, "Open the settings file", t.editSettings)
-		}
-		turnOff(sub)
-	}
-	letters := below(sub, "Drive letter")
-	for _, l := range freeLetters(cfg, x) {
-		flags := uintptr(0)
-		if l == x.DriveLetter {
-			flags = mfChecked
-		}
-		add(letters, flags, l+":", func() { t.move(x, l) })
-	}
-}
-
-// freeLetters gives the letters a machine can have: its own, and those that
-// neither Windows nor another machine that is switched on uses.
-func freeLetters(c Config, m Machine) (free []string) {
-	for l := 'D'; l <= 'Z'; l++ {
-		s := string(l)
-		other := slices.ContainsFunc(c.Machines, func(x Machine) bool {
-			return x.Name != m.Name && !x.Off && x.DriveLetter == s
-		})
-		if s == m.DriveLetter || !other && !letterTaken(s) {
-			free = append(free, s)
-		}
-	}
-	return free
+	}()
 }
 
 func (t *tray) isUp(name string) bool {
@@ -575,59 +655,49 @@ func (t *tray) isUp(name string) bool {
 // so there is no way to tell whether a file on it is still open.
 const closeFirst = "Save and close any files you have open on "
 
-// save changes the settings, applies them and says how it went. said is for a
-// change that no drive will report on.
-func (t *tray) save(name, said string, do func() error) {
-	if err := do(); err != nil {
-		logf("%s: %v", name, err)
-		warn("That was not changed: " + err.Error() + ".")
-		return
-	}
-	t.reload(name)
-	if said != "" {
-		t.tell(said)
-	}
+func (t *tray) fail(name string, err error) {
+	logf("%s: %v", name, err)
+	t.panel.failed = capital(err.Error()) + "."
+	t.panel.refresh()
 }
 
-func (t *tray) move(x Machine, l string) {
-	if l == x.DriveLetter || t.isUp(x.Name) && !confirm("Move "+x.Name+" from "+x.DriveLetter+": to "+l+":?\n\n"+closeFirst+x.DriveLetter+": first.") {
+// save changes the settings and applies them. said is for a change that no drive
+// will report on.
+func (t *tray) save(name, said string, do func() error) {
+	if err := do(); err != nil {
+		t.fail(name, err)
 		return
 	}
-	said := ""
-	if x.Off {
-		said = x.Name + " will be " + l + ": when you turn it on."
-	}
-	t.save(x.Name, said, func() error {
-		return changeMachine(t.configFile, x.Name, func(m *Machine) { m.DriveLetter = l })
-	})
+	t.panel.failed = ""
+	t.applyChange(name, said)
 }
 
 func (t *tray) turnOff(x Machine) {
-	if t.isUp(x.Name) && !confirm("Turn "+x.Name+" off?\n\n"+x.DriveLetter+": goes away until you turn it on again. Nothing on "+x.Name+" is deleted.\n\n"+closeFirst+x.DriveLetter+": first.") {
+	do := func() {
+		t.save(x.Name, "", func() error { return switchMachine(t.configFile, x.Name, false) })
+	}
+	if t.isUp(x.Name) {
+		t.panel.question("Turn "+x.Name+" off?", x.DriveLetter+": goes away until you turn it on again. Nothing on "+x.Name+" is deleted.\n\n"+closeFirst+x.DriveLetter+": first.", "Turn off", do)
 		return
 	}
-	t.save(x.Name, x.Name+" is off.", func() error { return switchMachine(t.configFile, x.Name, false) })
+	do()
 }
 
 // turnOn turns a machine on. When another machine has its letter, that one is
 // turned off in the same step.
 func (t *tray) turnOn(c Config, x Machine) {
-	said := ""
-	if x.DriveLetter == "" {
-		said = x.Name + " is on. Choose a drive letter to see its files."
-	}
 	h := letterHolder(c, x)
 	if h.Name == "" {
-		t.save(x.Name, said, func() error { return switchMachine(t.configFile, x.Name, true) })
+		t.save(x.Name, "", func() error { return switchMachine(t.configFile, x.Name, true) })
 		return
 	}
 	ask := h.Name + " already uses " + h.DriveLetter + ":. Turn " + h.Name + " off and " + x.Name + " on instead?"
 	if t.isUp(h.Name) {
 		ask += "\n\n" + closeFirst + h.DriveLetter + ": first."
 	}
-	if confirm(ask) {
-		t.save(x.Name, said, func() error { return swapMachines(t.configFile, h.Name, x.Name) })
-	}
+	t.panel.question("Swap drives?", ask, "Swap", func() {
+		t.save(x.Name, "", func() error { return swapMachines(t.configFile, h.Name, x.Name) })
+	})
 }
 
 // turnOffEjected carries over what an older version kept in files of its own: a
@@ -651,22 +721,34 @@ func (t *tray) quit() {
 			up = append(up, d.m.DriveLetter+":")
 		}
 	}
-	if up == nil || confirm("Quit Tetherdrive?\n\n"+strings.Join(up, " and ")+" will be gone until you start it again.\n\n"+closeFirst+strings.Join(up, " and ")+" first.") {
-		pPostMessage.Call(t.wnd, wmQuit, 0, 0)
+	do := func() { pPostMessage.Call(t.wnd, wmQuit, 0, 0) }
+	if up == nil {
+		do()
+		return
 	}
+	names := strings.Join(up, " and ")
+	t.panel.question("Quit Tetherdrive?", names+" will be gone until you start it again.\n\n"+closeFirst+names+" first.", "Quit", do)
 }
 
 func (t *tray) wndProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case wmTray:
-		if l == wmRButtonUp || l == wmLButtonUp {
-			t.menu()
+		switch {
+		case w == 1: // a second start asks for the panel
+			t.panel.open()
+		case l == wmRButtonUp || l == wmLButtonUp:
+			t.panel.toggleOpen()
 		}
 		return 0
 	case wmState:
 		t.show(nimModify)
+		t.panel.refresh()
+		return 0
+	case wmCall:
+		t.runPosted()
 		return 0
 	case wmQuit, wmDestroy:
+		t.panel.close()
 		t.show(nimDelete)
 		pPostQuit.Call(0)
 		return 0
@@ -680,6 +762,9 @@ func (t *tray) wndProc(h, m, w, l uintptr) uintptr {
 
 func runTray() error {
 	runtime.LockOSThread()
+	if pSetDpiAwareness.Find() == nil { // sharp on screens that enlarge things
+		pSetDpiAwareness.Call(^uintptr(3)) // per monitor
+	}
 	config, state, err := paths()
 	if err != nil {
 		return err
@@ -705,7 +790,7 @@ func runTray() error {
 			var pid uint32
 			windows.GetWindowThreadProcessId(windows.HWND(w), &pid)
 			pAllowForeground.Call(uintptr(pid))
-			pPostMessage.Call(w, wmTray, 0, wmLButtonUp)
+			pPostMessage.Call(w, wmTray, 1, wmLButtonUp)
 			return nil
 		}
 		if s, err := windows.WaitForSingleObject(only, 10_000); err != nil || s == uint32(windows.WAIT_TIMEOUT) {
@@ -714,7 +799,8 @@ func runTray() error {
 		}
 	}
 	t := &tray{configFile: config, stateDir: state}
-	t.icons = [4]uintptr{grey: makeIcon(130, 130, 130), amber: makeIcon(230, 160, 20), green: makeIcon(40, 170, 80), red: makeIcon(210, 50, 45)}
+	t.panel = &panel{t: t}
+	t.icons = [4]uintptr{grey: makeIcon(stOff), amber: makeIcon(stConnecting), green: makeIcon(stConnected), red: makeIcon(stProblem)}
 	t.taskbarMsg, _, _ = pRegisterWindowMsg.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
 
 	wc := wndClassEx{WndProc: windows.NewCallback(t.wndProc), ClassName: class}
@@ -735,7 +821,10 @@ func runTray() error {
 		if int32(r) <= 0 {
 			break
 		}
-		pDispatchMessage.Call(uintptr(unsafe.Pointer(&ms)))
+		if !t.panel.message(&ms) {
+			pTranslateMessage.Call(uintptr(unsafe.Pointer(&ms)))
+			pDispatchMessage.Call(uintptr(unsafe.Pointer(&ms)))
+		}
 	}
 	pDestroyWindow.Call(t.wnd) // a new copy that finds no window waits for this one to end
 	t.mu.Lock()

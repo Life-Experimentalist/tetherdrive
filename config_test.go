@@ -118,3 +118,34 @@ func TestSwapMachines(t *testing.T) {
 		t.Fatalf("after the swap: %+v, %v", c.Machines, err)
 	}
 }
+
+func TestSaveAndRemoveMachine(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(file, []byte(`{"machines":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := Machine{Name: "Box", Host: "box.local", User: "me", DriveLetter: "T"}
+	if err := saveMachine(file, "", m); err != nil {
+		t.Fatal(err)
+	}
+	m.Name, m.User = "Tower", "you"
+	if err := saveMachine(file, "box", m); err != nil {
+		t.Fatal(err)
+	}
+	c, err := loadConfig(file)
+	if err != nil || len(c.Machines) != 1 || c.Machines[0].Name != "Tower" || c.Machines[0].User != "you" {
+		t.Fatalf("after saving: %+v, %v", c.Machines, err)
+	}
+	if saveMachine(file, "Box", m) == nil || removeMachine(file, "Box") == nil {
+		t.Fatal("a machine that is not there was changed")
+	}
+	if saveMachine(file, "", m) == nil {
+		t.Fatal("two machines of one name were saved")
+	}
+	if err := removeMachine(file, "tower"); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = loadConfig(file); len(c.Machines) != 0 {
+		t.Fatalf("still there: %+v", c.Machines)
+	}
+}

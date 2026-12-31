@@ -21,8 +21,8 @@ You need Windows 10 or 11, and an SSH key that already signs in to the machine w
    ```
 
 2. Download `tetherdrive.exe` from [Releases](https://github.com/Life-Experimentalist/tetherdrive/releases) and put it in a folder of its own, for example `%LOCALAPPDATA%\Programs\Tetherdrive`. It is not signed, so Windows may ask before it runs it the first time.
-3. Start it, right-click the tray icon, choose **More**, **Open the settings file**, and add your machines. Changes apply within a few seconds of saving. After that you don't need the file: each machine has its own line in the menu, where you turn it on or off and pick its drive letter.
-4. Tick **Start with Windows**, also under **More**, if you want it at every sign-in.
+3. Start it, click the tray icon, press **+** and fill in your machine. **Save** connects it.
+4. Turn on **Start with Windows** under **Settings** (the gear) if you want it at every sign-in.
 
 To build it yourself, with Go 1.26 or newer:
 
@@ -30,16 +30,18 @@ To build it yourself, with Go 1.26 or newer:
 go build -trimpath -ldflags "-H windowsgui -s -w" -o tetherdrive.exe .
 ```
 
-## The menu
+## The panel
 
-The icon is green when every drive is connected, amber while one is connecting or can't be reached, red when something needs you, and grey when nothing is turned on. Each machine's line shows one of these, and its own menu says why and what to do:
+Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. The gear has **Start with Windows**, the settings file, the log folder and **Quit**. The panel follows the light or dark setting of Windows and can be used with the keyboard alone.
+
+The tray icon is a green tick when every drive is connected, amber dots while one is connecting or can't be reached, a red `!` when something needs you, and a grey ring when nothing is turned on. A machine shows one of these, with why and what to do below it:
 
 | Shown | Meaning |
 |---|---|
-| connected | The files are on the drive letter. If the machine has several addresses, its menu says which one is in use |
+| connected | The files are on the drive letter. If the machine has several addresses, it says which one is in use |
 | connecting... | Give it up to a few minutes on a slow connection |
 | not answering | The connection is silent. The drive is taken down if this lasts more than a few seconds |
-| can't reach it, trying again | The machine is off, or your network or VPN is down. Its menu says what happened at each address |
+| can't reach it, trying again | The machine is off, or your network or VPN is down. The panel says what happened at each address |
 | needs your attention | Only you can fix this, for example a letter in use or a wrong key |
 | off | You turned it off |
 
@@ -58,7 +60,7 @@ An Explorer window that asks for something in the moment the connection breaks s
 
 ## Settings
 
-The file is `%APPDATA%\Tetherdrive\config.json`.
+The panel changes these for you. They are kept in `%APPDATA%\Tetherdrive\config.json`, which you can also edit by hand; changes apply within a few seconds of saving. `sftp_server`, `options` and `sshfs_win_path` can be set only there.
 
 ```json
 {
@@ -83,10 +85,10 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 
 | Setting | Meaning | If left out |
 |---|---|---|
-| `name` | What the menu and the agents call it | needed |
+| `name` | What the panel and the agents call it | needed |
 | `host`, `user` | Where to sign in, and as whom | needed |
 | `other_hosts` | More addresses of the same machine, such as `["192.0.2.10"]`. See below | none |
-| `off` | Turned off: no drive, nothing for agents. The menu sets this | false |
+| `off` | Turned off: no drive, nothing for agents. The panel sets this | false |
 | `port` | SSH port | 22 |
 | `key_file` | Private key. The key stays where it is, Tetherdrive only passes its path to SSH | SSH's own default keys |
 | `folder` | The folder that becomes the drive | `/` |
@@ -96,7 +98,7 @@ The file is `%APPDATA%\Tetherdrive\config.json`.
 | `options` | More options for sshfs, such as `"compression=yes"` | none |
 | `agents` | See below | off |
 
-`sshfs_win_path`, beside `machines`, says where `sshfs-win.exe` is if it is not in Program Files. A setting that Tetherdrive does not know is refused, so a spelling mistake cannot quietly turn `read_only` off. While the file has a mistake, the drives that run stay as they are and the menu says what is wrong.
+`sshfs_win_path`, beside `machines`, says where `sshfs-win.exe` is if it is not in Program Files. A setting that Tetherdrive does not know is refused, so a spelling mistake cannot quietly turn `read_only` off. While the file has a mistake, the drives that run stay as they are and the panel says what is wrong.
 
 The first time a drive connects to a new machine, its host key is accepted and remembered in your `known_hosts`. A key that changes later is refused.
 
@@ -141,13 +143,13 @@ These limits are for this program. An agent that also has a shell on your PC can
 
 ## Good to know
 
-- Logs are in `%LOCALAPPDATA%\Tetherdrive` (**More**, **Open the log folder** in the menu).
-- `tetherdrive on NAME` and `tetherdrive off NAME` turn a machine on or off from a script, as the menu does.
-- The menu and these commands write the settings file again, so its layout can change. Everything in it is kept.
-- Two machines may have the same letter as long as only one is on. Turning on the other one in the menu offers to turn the first one off in the same step.
-- Starting Tetherdrive while it runs opens its menu.
+- Logs are in `%LOCALAPPDATA%\Tetherdrive` (**Settings**, **Open the log folder** in the panel).
+- `tetherdrive on NAME` and `tetherdrive off NAME` turn a machine on or off from a script, as the panel does.
+- The panel and these commands write the settings file again, so its layout can change. Everything in it is kept.
+- Two machines may have the same letter as long as only one is on. Turning on the other one in the panel offers to turn the first one off in the same step.
+- Starting Tetherdrive while it runs opens its panel.
 - Set `TETHERDRIVE_DIR` to keep settings and logs in another folder, and to run a second copy beside the first.
-- To remove it: untick **Start with Windows**, choose **Quit Tetherdrive**, then delete the program and the two folders above.
+- To remove it: turn off **Start with Windows**, choose **Quit Tetherdrive**, then delete the program and the two folders above.
 
 ## Tests
 
