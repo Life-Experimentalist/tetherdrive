@@ -114,6 +114,31 @@ func darkMode() bool {
 	return err == nil && v == 0
 }
 
+// accented gives a theme the accent colour chosen in Windows: a lighter shade of
+// it on dark, a darker one on light, as Windows' own panels do.
+func accented(th theme, dark bool) theme {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`, registry.QUERY_VALUE)
+	if err != nil {
+		return th
+	}
+	defer k.Close()
+	// Seven shades, lightest first, each as red, green, blue and one spare byte.
+	shades, _, err := k.GetBinaryValue("AccentPalette")
+	if err != nil || len(shades) < 28 {
+		return th
+	}
+	i := 4 * 4
+	if dark {
+		i = 1 * 4
+	}
+	r, g, b := int(shades[i]), int(shades[i+1]), int(shades[i+2])
+	th.accent, th.onAccent = rgb(r<<16|g<<8|b), 0xffffff
+	if 299*r+587*g+114*b > 140_000 { // too bright for white on it
+		th.onAccent = 0x000000
+	}
+	return th
+}
+
 // toggleOpen answers a click on the icon.
 func (p *panel) toggleOpen() {
 	switch {
@@ -155,6 +180,7 @@ func (p *panel) open() {
 	if darkMode() {
 		p.th, isDark = dark, 1
 	}
+	p.th = accented(p.th, isDark == 1)
 	// Dark window frame and rounded corners. Windows 10 knows neither.
 	const useDark, corners, round = 20, 33, 2
 	roundIt := uint32(round)
