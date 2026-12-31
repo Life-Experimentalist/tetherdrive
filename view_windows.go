@@ -64,6 +64,7 @@ const (
 	gAdd      = '\uE710'
 	gSettings = '\uE713'
 	gBack     = '\uE72B'
+	gClose    = '\uE711'
 )
 
 const (
@@ -78,6 +79,7 @@ type page struct {
 	c     *canvas
 	parts []part
 	y     float64
+	close func() // what the × does
 }
 
 func (p *page) add(x part) { p.parts = append(p.parts, x) }
@@ -96,6 +98,7 @@ func (p *page) head(title string, back func()) {
 		x = 48
 	}
 	p.add(part{kind: kText, b: box{x, 16, 240, 24}, text: title, font: fTitle, fixed: true})
+	p.add(part{id: "close", kind: kIcon, b: box{panelWidth - 44, 12, 32, 32}, text: "Close", glyph: gClose, fixed: true, act: p.close})
 	p.y = headHeight
 }
 
@@ -140,9 +143,9 @@ type listData struct {
 func (p *page) list(d listData) {
 	p.head("Tetherdrive", nil)
 	if d.problem == "" {
-		p.add(part{id: "add", kind: kIcon, b: box{panelWidth - 84, 12, 32, 32}, text: "Add a machine", glyph: gAdd, fixed: true, act: d.add})
+		p.add(part{id: "add", kind: kIcon, b: box{panelWidth - 124, 12, 32, 32}, text: "Add a machine", glyph: gAdd, fixed: true, act: d.add})
 	}
-	p.add(part{id: "settings", kind: kIcon, b: box{panelWidth - 44, 12, 32, 32}, text: "Settings", glyph: gSettings, fixed: true, act: d.settings})
+	p.add(part{id: "settings", kind: kIcon, b: box{panelWidth - 84, 12, 32, 32}, text: "Settings", glyph: gSettings, fixed: true, act: d.settings})
 
 	if d.problem != "" {
 		p.notice("The settings file has a mistake", d.problem, "Until it is corrected, nothing changes.")

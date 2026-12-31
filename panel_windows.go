@@ -37,6 +37,9 @@ var (
 	pBeginPaint          = user32.NewProc("BeginPaint")
 	pEndPaint            = user32.NewProc("EndPaint")
 	pSendMessage         = user32.NewProc("SendMessageW")
+	pSetTimer            = user32.NewProc("SetTimer")
+	pGetAsyncKeyState    = user32.NewProc("GetAsyncKeyState")
+	pGetWindowRect       = user32.NewProc("GetWindowRect")
 	pSetWindowLongPtr    = user32.NewProc("SetWindowLongPtrW")
 	pCallWindowProc      = user32.NewProc("CallWindowProcW")
 	pTrackMouseEvent     = user32.NewProc("TrackMouseEvent")
@@ -167,6 +170,10 @@ func (p *panel) open() {
 	pShowWindow.Call(wnd, 5)
 	pSetForeground.Call(wnd)
 	pSetFocus.Call(wnd)
+	// Windows does not always give the panel the focus, and then never says that
+	// it lost it. So while it is open, look for a click somewhere else.
+	clicked() // forgets the click that opened it
+	pSetTimer.Call(wnd, 1, 100, 0)
 	go func() {
 		note := wifiNote(wifiSignal())
 		p.t.post(func() {
@@ -186,6 +193,25 @@ func (p *panel) close() {
 	p.c.free()
 	pDeleteObject.Call(p.brush)
 	p.c, p.parts, p.controls, p.names = nil, nil, nil, nil
+}
+
+// clicked says whether a mouse button is down, or was pressed since the last
+// time this asked.
+func clicked() (yes bool) {
+	for _, button := range []uintptr{1, 2, 4} { // left, right, middle
+		state, _, _ := pGetAsyncKeyState.Call(button)
+		yes = yes || state&0x8001 != 0
+	}
+	return yes
+}
+
+// pointedAt says whether the pointer is over the panel.
+func (p *panel) pointedAt() bool {
+	var at point
+	var r rect
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&at)))
+	pGetWindowRect.Call(p.wnd, uintptr(unsafe.Pointer(&r)))
+	return at.X >= r.L && at.X < r.R && at.Y >= r.T && at.Y < r.B
 }
 
 // screen gives the part of the screen under the anchor that windows may use, and
@@ -212,7 +238,7 @@ func (p *panel) screen() (work rect, mon uintptr, scale float64) {
 
 // build lays out the page that is up.
 func (p *panel) build() ([]part, float64) {
-	pg := &page{c: p.c}
+	pg := &page{c: p.c, close: p.close}
 	switch p.page {
 	case onList:
 		pg.list(p.t.listData(p))
@@ -518,6 +544,11 @@ func (p *panel) proc(wnd, msg, w, l uintptr) uintptr {
 	case wmMouseWheel:
 		p.scroll -= float64(int16(w>>16)) / 120 * 48
 		p.refresh()
+		return 0
+	case 0x113: // WM_TIMER
+		if clicked() && !p.modal && !p.pointedAt() {
+			p.t.post(p.close)
+		}
 		return 0
 	case wmActivate:
 		if w&0xffff == 0 && !p.modal {
