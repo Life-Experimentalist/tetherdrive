@@ -17,6 +17,7 @@ var version = "0.5.0"
 const usage = `tetherdrive          show the tray icon and connect the drives
 tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout
 tetherdrive on NAME  turn a machine on, off NAME turns it off
+tetherdrive skill    write the instructions for AI agents, kept at this version
 tetherdrive version  show the version`
 
 // paths gives the settings file and the folder for logs. TETHERDRIVE_DIR puts
@@ -57,8 +58,21 @@ func serveMCP() error {
 	return a.server().Run(ctx, &mcp.StdioTransport{})
 }
 
+// keepSkill brings an installed skill to this version. A second copy started
+// with TETHERDRIVE_DIR leaves it to the first.
+func keepSkill() {
+	if home, err := os.UserHomeDir(); err == nil && os.Getenv("TETHERDRIVE_DIR") == "" {
+		if err := refreshSkill(home); err != nil {
+			fmt.Fprintln(os.Stderr, "tetherdrive: skill:", err)
+		}
+	}
+}
+
 func main() {
 	var err error
+	if len(os.Args) == 1 || os.Args[1] == "mcp" {
+		keepSkill()
+	}
 	switch {
 	case len(os.Args) == 1:
 		err = runTray()
@@ -71,6 +85,15 @@ func main() {
 		}
 	case os.Args[1] == "placeholder" && len(os.Args) == 4: // started by the tray
 		err = servePlaceholder(os.Args[2], os.Args[3], os.Stdin, os.Stdout)
+	case os.Args[1] == "skill":
+		var home string
+		var files []string
+		if home, err = os.UserHomeDir(); err == nil {
+			files, err = installSkill(home)
+		}
+		for _, f := range files {
+			fmt.Println(f)
+		}
 	case os.Args[1] == "version":
 		fmt.Println(version)
 	default:
