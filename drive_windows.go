@@ -173,6 +173,7 @@ func (d *drive) stop() {
 	d.unmount()
 	d.kick()
 	<-d.ended
+	nameLetter(d.m.DriveLetter, "")
 }
 
 func (d *drive) unmount() {
@@ -228,6 +229,7 @@ func (d *drive) run() {
 		if held {
 			most = backTime
 		}
+		nameLetter(d.m.DriveLetter, d.m.Name) // there when the drive appears
 		err = d.mountOnce(via.host, most)
 		if d.stopping() {
 			return

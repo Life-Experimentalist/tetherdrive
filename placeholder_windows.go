@@ -293,18 +293,30 @@ func (d *drive) startStandIn(note string) (*standIn, error) {
 
 var pSHChangeNotify = windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify")
 
-// refreshExplorer makes open windows show the drive as it is now. Windows can
-// keep a name of its own for a letter, which hides the drive's name. If there is
-// one from an earlier use of the letter, it follows the drive.
-func refreshExplorer(letter, name string) {
-	const drives = `Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\`
-	if k, err := registry.OpenKey(registry.CURRENT_USER, drives+letter+`\DefaultLabel`, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
-		if old, _, err := k.GetStringValue(""); err == nil && name != "" && old != name {
-			logf("%s: Windows had the name %q for this letter, now %q", letter, old, name)
-			k.SetStringValue("", name)
+// nameLetter gives Windows the name of the drive at a letter, or takes it back
+// with "". Without one, the sidebar of Explorer can say "Local Disk" although
+// This PC shows the drive's own name.
+func nameLetter(letter, name string) {
+	key := `Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\` + letter + `\DefaultLabel`
+	if name == "" {
+		if err := registry.DeleteKey(registry.CURRENT_USER, key); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			logf("%s: could not take back the name: %v", letter, err)
 		}
+		return
+	}
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, key, registry.SET_VALUE)
+	if err == nil {
+		err = k.SetStringValue("", name)
 		k.Close()
 	}
+	if err != nil {
+		logf("%s: could not set the name: %v", letter, err)
+	}
+}
+
+// refreshExplorer names the drive and makes open windows show it as it is now.
+func refreshExplorer(letter, name string) {
+	nameLetter(letter, name)
 	const removed, added, updated, pathW = 0x80, 0x100, 0x2000, 0x5
 	root := u16(letter + `:\`)
 	if name == "" {
