@@ -582,6 +582,12 @@ func (t *tray) saveForm() {
 	if f == nil {
 		return
 	}
+	if f.splitsAFolder() {
+		f.failed = "A shared folder has a ; in its name, so change this list in the settings file."
+		p.scroll = 0
+		p.refresh()
+		return
+	}
 	m := f.machine()
 	// An existing machine whose drive is in the way of a new letter is turned off
 	// rather than refused.
@@ -590,7 +596,7 @@ func (t *tray) saveForm() {
 		m.Off = true
 	}
 	do := func() {
-		if err := saveMachine(t.configFile, f.old, m); err != nil {
+		if err := saveMachine(t.configFile, f.old, f.base, m); err != nil {
 			logf("save %s: %v", m.Name, err)
 			f.failed = capital(err.Error()) + "."
 			p.scroll = 0

@@ -273,9 +273,19 @@ func newForm(m Machine, old string) *form {
 	}
 	f.text = map[string]string{
 		fName: m.Name, fHost: m.Host, fOthers: strings.Join(m.OtherHosts, ", "), fPort: port,
-		fUser: m.User, fKey: m.KeyFile, fFolder: m.Folder, fShared: strings.Join(m.Agents.Folders, "; "),
+		fUser: m.User, fKey: m.KeyFile, fFolder: m.Folder, fShared: shared(m),
 	}
 	return f
+}
+
+// shared is the agent folders as the form shows them.
+func shared(m Machine) string { return strings.Join(m.Agents.Folders, "; ") }
+
+// splitsAFolder says whether reading the edited list would cut a folder in two,
+// which would open a folder to agents that was never listed.
+func (f *form) splitsAFolder() bool {
+	return f.text[fShared] != shared(f.base) &&
+		slices.ContainsFunc(f.base.Agents.Folders, func(x string) bool { return strings.Contains(x, ";") })
 }
 
 func split(s, at string) (out []string) {
@@ -302,7 +312,11 @@ func (f *form) machine() Machine {
 		m.Port = n
 	}
 	m.DriveLetter, m.ReadOnly = f.letter, f.readOnly
-	m.Agents = Agents{Enabled: f.agents, Folders: split(at(fShared), ";"), Write: f.write}
+	folders := f.base.Agents.Folders // kept as they are unless the text was changed
+	if f.text[fShared] != shared(f.base) {
+		folders = split(at(fShared), ";")
+	}
+	m.Agents = Agents{Enabled: f.agents, Folders: folders, Write: f.write}
 	return m
 }
 

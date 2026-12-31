@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -217,18 +218,27 @@ func indexMachine(c *Config, name string) (int, error) {
 }
 
 // saveMachine puts m in the place of the machine called old, or adds it when old
-// is empty.
-func saveMachine(file, old string, m Machine) error {
+// is empty. was is that machine as it was when the editing began: if the file says
+// something else by now, saving would undo it, such as agent access taken away.
+func saveMachine(file, old string, was, m Machine) error {
 	return editConfig(file, func(c *Config) error {
 		if old == "" {
 			c.Machines = append(c.Machines, m)
 			return nil
 		}
 		i, err := indexMachine(c, old)
-		if err == nil {
-			c.Machines[i] = m
+		if err != nil {
+			return err
 		}
-		return err
+		now := c.Machines[i]
+		for _, x := range []*Machine{&now, &was} {
+			x.DriveLetter = strings.TrimSuffix(strings.ToUpper(x.DriveLetter), ":")
+		}
+		if !reflect.DeepEqual(now, was) {
+			return errors.New("it was changed while this was open, so nothing was saved. Go back and open it again")
+		}
+		c.Machines[i] = m
+		return nil
 	})
 }
 

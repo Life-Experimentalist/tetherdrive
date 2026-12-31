@@ -125,22 +125,26 @@ func TestSaveAndRemoveMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := Machine{Name: "Box", Host: "box.local", User: "me", DriveLetter: "T"}
-	if err := saveMachine(file, "", m); err != nil {
+	if err := saveMachine(file, "", Machine{}, m); err != nil {
 		t.Fatal(err)
 	}
+	was := m
 	m.Name, m.User = "Tower", "you"
-	if err := saveMachine(file, "box", m); err != nil {
+	if err := saveMachine(file, "box", was, m); err != nil {
 		t.Fatal(err)
 	}
 	c, err := loadConfig(file)
 	if err != nil || len(c.Machines) != 1 || c.Machines[0].Name != "Tower" || c.Machines[0].User != "you" {
 		t.Fatalf("after saving: %+v, %v", c.Machines, err)
 	}
-	if saveMachine(file, "Box", m) == nil || removeMachine(file, "Box") == nil {
+	if saveMachine(file, "Box", was, m) == nil || removeMachine(file, "Box") == nil {
 		t.Fatal("a machine that is not there was changed")
 	}
-	if saveMachine(file, "", m) == nil {
+	if saveMachine(file, "", Machine{}, m) == nil {
 		t.Fatal("two machines of one name were saved")
+	}
+	if saveMachine(file, "Tower", was, was) == nil {
+		t.Fatal("a change made meanwhile was undone")
 	}
 	if err := removeMachine(file, "tower"); err != nil {
 		t.Fatal(err)

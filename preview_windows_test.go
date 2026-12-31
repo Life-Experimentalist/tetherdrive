@@ -59,3 +59,15 @@ func TestPreview(t *testing.T) {
 		c.free()
 	}
 }
+
+func TestFormKeepsFolders(t *testing.T) {
+	m := Machine{Name: "Box", Agents: Agents{Folders: []string{"/srv/a;/etc"}}}
+	f := newForm(m, "Box")
+	if got := f.machine().Agents.Folders; len(got) != 1 || got[0] != "/srv/a;/etc" || f.splitsAFolder() {
+		t.Fatalf("an untouched list became %q", got)
+	}
+	f.text[fShared] += "; /srv/b"
+	if !f.splitsAFolder() {
+		t.Fatal("the edited list would cut a folder in two")
+	}
+}
