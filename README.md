@@ -2,6 +2,8 @@
 
 Folders on your other machines as ordinary Windows drives, over SSH, from one tray icon. If you say so, AI agents can read chosen folders on those machines too, through MCP.
 
+Website: <https://tetherdrive.vkrishna04.me>
+
 - Any number of machines, each with its own address, user, key, folder and drive letter.
 - Nothing to install on the other machine: a normal SSH server is enough.
 - A drive goes away when its machine stops answering, so Explorer doesn't hang, and comes back by itself.

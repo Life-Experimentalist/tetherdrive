@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetherdrive: your other machines as Windows drives</title>
+<meta name="description" content="SSH folders as ordinary Windows drives, from one small tray app. Any program can open them by path.">
+<meta property="og:title" content="Tetherdrive">
+<meta property="og:description" content="SSH folders as ordinary Windows drives, from one small tray app.">
+<meta property="og:url" content="https://tetherdrive.vkrishna04.me/">
+<link rel="canonical" href="https://tetherdrive.vkrishna04.me/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%233dd68c'/%3E%3Cpath d='M9 17l5 5 9-11' fill='none' stroke='%23081436' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&display=swap">
+<style>
+:root{--deep:#081436;--field:#16328a;--paper:#eef2fb;--soft:#aebbe4;--cable:#ff8a3d;--ok:#3dd68c;--wait:#ffc247;--line:#ffffff24}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--deep);color:var(--paper);font:400 1.0625rem/1.6 "Bricolage Grotesque","Segoe UI",system-ui,sans-serif;overflow-x:hidden}
+a{color:inherit;text-underline-offset:.2em}
+:focus-visible{outline:3px solid var(--wait);outline-offset:3px}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
+header b{font-size:1.25rem;font-weight:700}
+header nav{display:flex;gap:22px}
+.sky{overflow:hidden;background:radial-gradient(120% 90% at 72% 30%,var(--field),var(--deep) 70%)}
+h1{font-size:clamp(2.6rem,6.4vw,5.2rem);line-height:.98;font-weight:800;font-stretch:80%;letter-spacing:-.015em;max-width:13ch}
+h1,h2{text-wrap:balance}
+h2{font-size:clamp(1.8rem,3.6vw,2.7rem);line-height:1.08;font-weight:750;font-stretch:85%;margin-bottom:14px}
+h3{font-size:1.2rem;font-weight:700;margin-bottom:6px}
+p{max-width:62ch}
+.lead{color:var(--soft);font-size:1.2rem;margin:20px 0 28px;max-width:46ch}
+.hero{padding:34px 0 0}
+.buttons{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.btn{font-family:inherit;font-size:1rem;font-weight:650;line-height:1;border-radius:10px;padding:15px 22px;border:1px solid var(--line);background:#ffffff10;color:var(--paper);text-decoration:none;cursor:pointer}
+.btn.main{background:var(--paper);color:var(--deep);border-color:var(--paper)}
+.btn:hover{filter:brightness(1.12)}
+
+/* the scene: two things in one space, joined by a cable */
+.stage{position:relative;height:460px;perspective:1100px;margin-top:10px}
+.space{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .25s ease-out}
+.floor{position:absolute;left:-10%;right:-10%;bottom:-40px;height:320px;transform-origin:bottom;transform:rotateX(76deg);background:linear-gradient(var(--line) 1px,transparent 1px) 0 0/100% 44px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/66px 100%;-webkit-mask:linear-gradient(transparent,#000 60%);mask:linear-gradient(transparent,#000 60%)}
+svg.cable{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.cable path{fill:none;stroke:var(--cable);stroke-width:5;stroke-linecap:round}
+.cable circle{fill:var(--cable)}
+.obj{position:absolute}
+.pc{left:2%;bottom:38px;width:340px;transform:translateZ(70px);background:#f7f9ff;color:#101935;border-radius:14px;padding:16px 16px 18px;box-shadow:0 40px 60px -28px #000c}
+.pc h3{font-size:.95rem}
+.drive{display:flex;gap:12px;align-items:center;margin-top:8px;padding:10px;border-radius:9px;border:1px solid #c9d2ee}
+.drive.gone{border-style:dashed;background:#e9ecf5}
+.icon{width:46px;height:34px;flex:none;border-radius:6px;background:linear-gradient(#dfe5f5,#b9c3e0);position:relative}
+.icon::after{content:"";position:absolute;right:6px;bottom:6px;width:8px;height:8px;border-radius:50%;background:var(--led,var(--ok))}
+.drive strong{display:block;line-height:1.3}
+.drive span{display:block;font-size:.86rem;color:#4b5679;line-height:1.35}
+.box{right:5%;top:44px;width:230px;height:150px;transform:translateZ(-60px);transform-style:preserve-3d}
+.face{position:absolute;border-radius:8px}
+.front{inset:0;background:linear-gradient(160deg,#35499c,#1c2a66);border:1px solid #ffffff40;padding:16px}
+.side{top:0;right:100%;width:60px;height:100%;background:#111c49;transform-origin:right;transform:rotateY(-90deg);border-radius:0}
+.lid{left:0;bottom:100%;width:100%;height:60px;background:#46599f;transform-origin:bottom;transform:rotateX(90deg);border-radius:0}
+.front code{display:block;font-size:.85rem;color:var(--soft);font-family:ui-monospace,Consolas,monospace}
+.slots{display:flex;gap:7px;margin-top:38px}
+.slots i{width:34px;height:8px;border-radius:4px;background:#0a1233}
+.slots i:last-child{width:8px;margin-left:auto;background:var(--led,var(--ok))}
+.pull{position:absolute;right:5%;bottom:40px;z-index:2}
+
+@media (min-width:1000px){
+  .hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:center;min-height:calc(100vh - 80px);padding:0 0 30px}
+  h1{font-size:clamp(3.2rem,5.2vw,4.6rem)}
+  .stage{height:520px;margin:0}
+  .box{right:3%;top:50px}
+  .pc{left:0;width:320px;bottom:92px}
+  .pull{right:3%;bottom:24px}
+}
+
+section{padding:88px 0}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.shot{perspective:1200px;display:grid;place-items:center}
+.shot img{max-width:100%;height:auto;border-radius:14px;box-shadow:0 50px 70px -30px #000d,0 0 0 1px var(--line);transform:rotateY(-14deg) rotateX(4deg)}
+.shot.back img{transform:rotateY(14deg) rotateX(4deg)}
+.pale{background:var(--paper);color:var(--deep)}
+.pale .shot img{box-shadow:0 40px 60px -28px #0816}
+.dim{color:var(--soft)}
+.pale .dim{color:#46527c}
+dl{margin-top:22px;display:grid;gap:18px}
+dt{font-weight:700}
+ol{margin:26px 0 0 1.2em;display:grid;gap:26px}
+ol li::marker{font-weight:800;color:var(--cable)}
+pre{background:#030a22;color:var(--paper);border-radius:10px;padding:14px 16px;overflow-x:auto;font:400 .9rem/1.7 ui-monospace,Consolas,monospace;margin-top:10px}
+footer{padding:34px 0 46px;border-top:1px solid var(--line);color:var(--soft);display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between}
+
+@media (max-width:760px){
+  header nav a:not(:last-child){display:none}
+  .split{grid-template-columns:1fr;gap:34px}
+  .stage{height:520px}
+  .box{right:2%;top:30px;width:190px}
+  .pc{left:0;width:min(330px,100%);bottom:90px}
+  .pull{right:auto;left:0;bottom:16px}
+  .shot img,.shot.back img{transform:none}
+  section{padding:60px 0}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.space{transition:none;transform:none}}
+</style>
+</head>
+<body>
+<div class="sky">
+  <header class="wrap">
+    <b>Tetherdrive</b>
+    <nav>
+      <a href="#away">When a machine is away</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/Life-Experimentalist/tetherdrive">GitHub</a>
+    </nav>
+  </header>
+  <main class="wrap hero">
+    <div>
+    <h1>Your other machines, as drive letters.</h1>
+    <p class="lead">Tetherdrive puts a folder on any SSH server into This PC. Editors, players and scripts open <code>S:\</code> like any other disk, and the other machine needs nothing new.</p>
+    <div class="buttons">
+      <a class="btn main" href="https://github.com/Life-Experimentalist/tetherdrive/releases/latest">Download for Windows</a>
+      <a class="btn" href="#install">How to install</a>
+    </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="space" id="space">
+        <div class="floor"></div>
+        <div class="obj box" id="box" aria-hidden="true">
+          <div class="face lid"></div><div class="face side"></div>
+          <div class="face front"><h3>Home server</h3><code>/home/me</code><div class="slots"><i></i><i></i><i></i></div></div>
+        </div>
+        <svg class="cable" id="cable" aria-hidden="true"><path id="wire"/><circle id="plug" r="9"/></svg>
+        <div class="obj pc" id="pc">
+          <h3>This PC</h3>
+          <div class="drive" id="drive" role="status">
+            <div class="icon"></div>
+            <div><strong id="name">Home server (S:)</strong><span id="state">Connected</span></div>
+          </div>
+        </div>
+      </div>
+      <button class="btn pull" id="pull" type="button">Unplug the server</button>
+    </div>
+  </main>
+</div>
+
+<section id="away">
+  <div class="wrap split">
+    <div>
+      <h2>A machine that goes away doesn't take Explorer with it</h2>
+      <p class="dim">Windows waits for a drive that has stopped answering, and This PC hangs while it waits. Tetherdrive takes a silent drive down after about 6 seconds.</p>
+      <dl>
+        <div><dt>A stand-in holds the letter</dt><dd class="dim">It answers at once, holds one note saying what is wrong, and refuses every save, so nothing lands somewhere that will vanish.</dd></div>
+        <div><dt>It comes back by itself</dt><dd class="dim">When the server answers again, the real drive returns. No button to press.</dd></div>
+        <div><dt>More than one way in</dt><dd class="dim">Give a machine a VPN address and a home network address, and the drive uses whichever works.</dd></div>
+      </dl>
+    </div>
+    <div class="shot"><img src="panel.png" width="558" height="633" loading="lazy" alt="The Tetherdrive panel: one machine connected, one being retried with the reason shown, one switched off"></div>
+  </div>
+</section>
+
+<section class="pale">
+  <div class="wrap split">
+    <div class="shot back"><img src="form.png" width="372" height="844" loading="lazy" alt="The form for one machine: name, address, user, key, folder, drive letter, read only and agent access"></div>
+    <div>
+      <h2>Set up in the panel, small on your PC</h2>
+      <p class="dim">Click the tray icon to add, change or switch off a machine. It is one native program with no browser engine inside, and it follows the light or dark setting of Windows.</p>
+      <dl>
+        <div><dt>Read only means read only</dt><dd class="dim">The server refuses the writes. It is not a flag on your side that a program could ignore.</dd></div>
+        <div><dt>AI agents, only where you say</dt><dd class="dim">Turn on MCP for a machine and list the folders. Agents can read those, write only if you allow it, and cannot run commands or delete. Every action is logged.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="dim">Windows 10 or 11, and an SSH key that already signs in to the other machine without asking for a password.</p>
+    <ol>
+      <li><h3>Add the two programs that do the mounting</h3>
+<pre>winget install WinFsp.WinFsp
+winget install SSHFS-Win.SSHFS-Win</pre></li>
+      <li><h3>Download tetherdrive.exe</h3><p class="dim">Get it from the <a href="https://github.com/Life-Experimentalist/tetherdrive/releases/latest">latest release</a> and put it in a folder of its own. It is not signed, so Windows may ask before the first run.</p></li>
+      <li><h3>Start it and add your machine</h3><p class="dim">Click the tray icon, fill in the address and user, and pick a drive letter. Saving connects it.</p></li>
+    </ol>
+  </div>
+</section>
+
+<footer class="wrap">
+  <span>Free and open source under Apache 2.0.</span>
+  <a href="https://github.com/Life-Experimentalist/tetherdrive">Source and full documentation</a>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), space = $('space'), pc = $('pc'), box = $('box'), wire = $('wire'), plug = $('plug'), pull = $('pull'), drive = $('drive');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let on = true, t = 0, v = 0, goal = 0, frame = 0, timers = [];
+
+  // The cable runs from the PC to the server; t is how far its far end has fallen (0 to 1).
+  function draw() {
+    const a = { x: pc.offsetLeft + pc.offsetWidth * .72, y: pc.offsetTop + 4 };
+    const b = { x: box.offsetLeft + 6, y: box.offsetTop + box.offsetHeight - 26 };
+    const end = { x: b.x - t * 28, y: b.y + t * 82 };
+    const sag = 90 - t * 55;
+    wire.setAttribute('d', `M${a.x} ${a.y} C${a.x} ${a.y - sag} ${end.x - 110} ${end.y + sag} ${end.x} ${end.y}`);
+    plug.setAttribute('cx', end.x); plug.setAttribute('cy', end.y);
+  }
+  // A damped spring that stops asking for frames once it settles.
+  function step() {
+    v = (v + (goal - t) * .09) * .82; t += v; draw();
+    if (Math.abs(v) + Math.abs(goal - t) > .002) frame = requestAnimationFrame(step);
+    else { t = goal; frame = 0; draw(); }
+  }
+  function move(to) {
+    goal = to;
+    if (still) { t = to; draw(); } else if (!frame) frame = requestAnimationFrame(step);
+  }
+  function show(name, state, led, gone) {
+    $('name').textContent = name; $('state').textContent = state;
+    drive.classList.toggle('gone', gone);
+    drive.style.setProperty('--led', led); box.style.setProperty('--led', led);
+  }
+  const after = (ms, f) => timers.push(setTimeout(f, ms));
+
+  pull.onclick = () => {
+    on = !on; timers.forEach(clearTimeout); timers = [];
+    pull.textContent = on ? 'Unplug the server' : 'Plug it back in';
+    move(on ? 0 : 1);
+    if (on) {
+      show($('name').textContent, 'Connecting...', 'var(--wait)', drive.classList.contains('gone'));
+      after(1200, () => show('Home server (S:)', 'Connected', 'var(--ok)', false));
+    } else {
+      show('Home server (S:)', 'Not answering', 'var(--wait)', false);
+      after(2000, () => show('Home server (disconnected) (S:)', 'Holds a note. Refuses saves.', '#8a93b5', true));
+    }
+  };
+
+  stage.addEventListener('pointermove', e => {
+    if (still || e.pointerType === 'touch') return;
+    const r = stage.getBoundingClientRect();
+    space.style.setProperty('--ry', ((e.clientX - r.left) / r.width - .5) * 8 + 'deg');
+    space.style.setProperty('--rx', (.5 - (e.clientY - r.top) / r.height) * 6 + 'deg');
+  });
+  stage.addEventListener('pointerleave', () => { space.style.removeProperty('--rx'); space.style.removeProperty('--ry'); });
+  addEventListener('resize', draw);
+  draw();
+})();
+</script>
+</body>
+</html>
