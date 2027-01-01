@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -27,6 +28,16 @@ func TestPauseIsRemembered(t *testing.T) {
 	}
 	if err := writePause(dir, pause{}); err != nil || readPause(dir).on {
 		t.Errorf("not reconnected: %v", err)
+	}
+}
+
+func TestUnreadablePauseStaysDisconnected(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(pauseFile(dir), 0o700); err != nil { // can't be read as a file
+		t.Fatal(err)
+	}
+	if !readPause(dir).on {
+		t.Error("reconnected although the file could not be read")
 	}
 }
 

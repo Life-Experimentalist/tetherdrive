@@ -21,8 +21,11 @@ func pauseFile(stateDir string) string { return filepath.Join(stateDir, "disconn
 
 func readPause(stateDir string) pause {
 	b, err := os.ReadFile(pauseFile(stateDir))
-	if err != nil {
+	if os.IsNotExist(err) {
 		return pause{}
+	}
+	if err != nil {
+		return pause{on: true} // in doubt, stay disconnected
 	}
 	until, _ := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
 	return pause{true, until}
