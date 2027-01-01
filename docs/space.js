@@ -1,7 +1,8 @@
 // The picture behind the page: a diagram of this PC, the other machine and the two
 // routes between them, laid out on a floor in space. The camera moves as you scroll;
-// the drive's state comes from the page as "drive" events. Without WebGL the page
-// keeps its plain background.
+// the drive's state comes from the page as "drive" events, and which machine the other
+// end is (a server, a Pi, a phone...) as "machine" events, from the list in the page.
+// Without WebGL the page keeps its plain background.
 import * as THREE from 'three';
 
 const sky = document.getElementById('sky');
@@ -105,10 +106,11 @@ function plate(x, w, d) {
 }
 // A name that always faces the reader.
 function label(text, height = .36, mark = false) {
+  const say = typeof text === 'function' ? text : () => text;
   const art = surface(640, 96, g => {
     g.font = font(700, 48); g.textAlign = 'center'; g.textBaseline = 'middle';
     g.shadowColor = light() ? '#eef3f8' : '#080d14'; g.shadowBlur = 14;
-    g.fillStyle = mark ? (light() ? '#8a6100' : '#ffd400') : (light() ? '#0c1621' : '#ffffff'); g.fillText(text, 320, 50); g.fillText(text, 320, 50);
+    g.fillStyle = mark ? (light() ? '#8a6100' : '#ffd400') : (light() ? '#0c1621' : '#ffffff'); g.fillText(say(), 320, 50, 600); g.fillText(say(), 320, 50, 600);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
   s.scale.set(height * 640 / 96, height, 1);
@@ -120,6 +122,19 @@ function label(text, height = .36, mark = false) {
 
 // ---- this PC ----
 
+// The machine at the other end, from the list the page keeps. Each has a name, a
+// drive letter, what "on the ..." reads as, and a glyph (SVG path data, 24 by 24).
+const MACHINES = window.MACHINES;
+let machine = MACHINES.find(m => m.id === document.body.dataset.machine) || MACHINES[0];
+// A glyph drawn in a square of size px at x, y.
+function glyph(g, d, x, y, size, colour, width = 1.8) {
+  g.save();
+  g.translate(x, y); g.scale(size / 24, size / 24);
+  g.strokeStyle = colour; g.lineWidth = width; g.lineCap = g.lineJoin = 'round';
+  g.stroke(new Path2D(d));
+  g.restore();
+}
+
 let link = document.body.dataset.link;
 const stateColour = () => link === 'wifi' || link === 'vpn' ? '#3dd68c' : '#ffd400';
 
@@ -128,19 +143,20 @@ const pc = new THREE.Group();
 const screenArt = surface(640, 420, g => {
   g.fillStyle = '#0f1b28'; g.fillRect(0, 0, 640, 420);
   g.fillStyle = '#fff'; g.font = font(750, 40); g.fillText('This PC', 34, 66);
-  const drive = (y, name, note, fill, colour) => {
+  const drive = (y, name, note, fill, colour, mark) => {
     g.fillStyle = '#ffffff14'; round(g, 24, y, 592, 134, 14); g.fill();
     g.fillStyle = colour; round(g, 48, y + 36, 62, 62, 12); g.fill();
-    g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52);
+    if (mark) glyph(g, mark, 59, y + 47, 40, '#080d14', 2);
+    g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52, 470);
     g.fillStyle = '#ffffff30'; g.fillRect(134, y + 68, 456, 14);
     g.fillStyle = colour; g.fillRect(134, y + 68, 456 * fill, 14);
     g.fillStyle = '#b6c6d6'; g.font = font(500, 25); g.fillText(note, 134, y + 114);
   };
   drive(96, 'Local Disk (C:)', 'On this computer', .58, '#4cc2ff');
   const gone = link === 'gone';
-  drive(250, gone ? 'Home server (disconnected) (S:)' : 'Home server (S:)',
-    {wifi: 'On the server, over home Wi-Fi', vpn: 'On the server, over the VPN', wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
-    gone ? 0 : .34, stateColour());
+  drive(250, `${machine.name}${gone ? ' (disconnected)' : ''} (${machine.letter}:)`,
+    {wifi: `On ${machine.on}, over home Wi-Fi`, vpn: `On ${machine.on}, over the VPN`, wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
+    gone ? 0 : .34, stateColour(), machine.glyph);
 });
 const monitor = slab(2.3, 1.56, .12, .09, solid(0x2c435a));
 monitor.position.y = 1.2;
@@ -157,30 +173,144 @@ pc.rotation.y = .2;
 scene.add(pc);
 label('This PC').position.set(-3.15, .05, 1.55);
 
-// ---- the server ----
+// ---- the other machine: a small model of each kind, one shown at a time ----
 
 plate(3.15, 2.5, 2.3);
-const server = new THREE.Group(), lights = [];
-for (let i = 0; i < 3; i++) {
-  const unit = slab(1.6, .44, .95, .07, solid(0x2c435a));
-  unit.position.y = .28 + i * .52;
-  server.add(unit);
-  for (let j = 0; j < 5; j++) {
-    const vent = slab(.07, .24, .02, .03, solid(0x0b0f45));
-    vent.position.set(-.6 + j * .14, unit.position.y, .49);
-    server.add(vent);
-  }
-  const led = new THREE.Mesh(new THREE.CircleGeometry(.055, 24), new THREE.MeshBasicMaterial({color: GREEN}));
-  led.position.set(.56, unit.position.y, .485);
-  const halo = sprite(GREEN, .36, .8);
-  halo.position.set(.56, unit.position.y, .52);
-  lights.push([led, halo]);
-  server.add(led, halo);
+const models = {};
+const SILVER = 0xb6c6d6, BODY = 0x2c435a, PLINTH = 0x22384e, BOARD = 0x1d7a5c, BLACK = 0x0b0f14;
+// A slab lying on the floor: w wide, d deep, h high, its middle at x, y, z.
+function flat(w, d, h, r, colour, x, y, z) {
+  const m = slab(w, d, h, r, solid(colour));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y, z);
+  return m;
 }
-server.position.set(3.15, 0, -.1);
-server.rotation.y = -.2;
-scene.add(server);
-label('Your server').position.set(3.15, .05, 1.55);
+// A slab standing up: w wide, h high, d deep.
+function upright(w, h, d, r, colour, x, y, z) {
+  const m = slab(w, h, d, r, solid(colour));
+  m.position.set(x, y, z);
+  return m;
+}
+// The light that shows the drive's state, flat on a board or facing front.
+function lamp(group, lights, x, y, z, onTop = false) {
+  const led = new THREE.Mesh(new THREE.CircleGeometry(.055, 24), new THREE.MeshBasicMaterial({color: GREEN}));
+  const halo = sprite(GREEN, .36, .8);
+  led.position.set(x, y, z);
+  halo.position.set(x, y + (onTop ? .06 : 0), z + (onTop ? 0 : .035));
+  if (onTop) led.rotation.x = -Math.PI / 2;
+  lights.push([led, halo]);
+  group.add(led, halo);
+}
+function build(id, make) {
+  const group = new THREE.Group(), lights = [];
+  make(group, lights);
+  group.position.set(3.15, 0, -.1);
+  group.rotation.y = -.2;
+  group.visible = id === machine.id;
+  scene.add(group);
+  models[id] = {group, lights};
+}
+const pins = (group, count, gap, x, y, z) => {
+  const pin = new THREE.BoxGeometry(.03, .09, .03), gold = solid(0xe0a400);
+  for (let i = 0; i < count; i++) { const p = new THREE.Mesh(pin, gold); p.position.set(x + i * gap, y, z); group.add(p); }
+};
+
+build('server', (g, lights) => {
+  for (let i = 0; i < 3; i++) {
+    const unit = upright(1.6, .44, .95, .07, BODY, 0, .28 + i * .52, 0);
+    g.add(unit);
+    for (let j = 0; j < 5; j++) g.add(upright(.07, .24, .02, .03, 0x0b0f45, -.6 + j * .14, unit.position.y, .49));
+    lamp(g, lights, .56, unit.position.y, .485);
+  }
+});
+
+// The Raspberry Pi, or any small board like it.
+build('pi', (g, lights) => {
+  g.add(flat(2.05, 1.5, .16, .14, PLINTH, 0, .08, 0));
+  g.add(flat(1.75, 1.15, .07, .06, BOARD, 0, .195, 0));
+  g.add(flat(.46, .46, .06, .03, BLACK, -.3, .26, -.02));
+  g.add(flat(.3, .3, .05, .03, 0x52708c, .15, .255, .2));
+  g.add(flat(1.05, .12, .08, .01, BLACK, -.18, .265, -.49));
+  pins(g, 20, .05, -.66, .3, -.49);
+  g.add(upright(.5, .3, .42, .03, SILVER, .62, .38, -.3), upright(.5, .3, .42, .03, SILVER, .62, .38, .22));
+  lamp(g, lights, -.72, .235, .42, true);
+});
+
+build('nas', (g, lights) => {
+  g.add(upright(1.35, 1.3, 1.05, .1, BODY, 0, .69, 0));
+  for (let i = 0; i < 4; i++) {
+    const x = -.48 + i * .32;
+    g.add(upright(.26, .88, .03, .04, 0x0b0f45, x, .6, .535), upright(.14, .03, .02, .01, 0x52708c, x, .28, .55));
+    lamp(g, lights, x, 1.18, .54);
+  }
+});
+
+const keys = surface(512, 320, g => {
+  g.fillStyle = '#1b2d40'; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = '#ffffff30';
+  for (let r = 0; r < 5; r++) for (let c = 0; c < 13; c++) { round(g, 12 + c * 37.5, 14 + r * 40, 32, 33, 6); g.fill(); }
+  round(g, 150, 226, 212, 78, 10); g.fillStyle = '#ffffff18'; g.fill();
+});
+const bars = surface(512, 320, g => {
+  g.fillStyle = '#0f1b28'; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = '#b6c6d6';
+  [[40, 70, 260], [40, 120, 340], [40, 170, 190]].forEach(([x, y, w]) => { round(g, x, y, w, 20, 10); g.fill(); });
+  g.fillStyle = '#ffd400'; g.fillRect(40, 220, 28, 22);
+});
+// A laptop stands for a Linux, macOS or Windows computer.
+build('laptop', (g, lights) => {
+  g.add(flat(1.9, 1.3, .07, .08, BODY, 0, .055, .1));
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 1.01), new THREE.MeshBasicMaterial({map: keys.map, transparent: true}));
+  board.rotation.x = -Math.PI / 2;
+  board.position.set(0, .095, .2);
+  g.add(board);
+  const lid = new THREE.Group();
+  lid.position.set(0, .09, -.52);
+  lid.rotation.x = -.2;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.74, 1.09), new THREE.MeshBasicMaterial({map: bars.map}));
+  screen.position.set(0, .63, .032);
+  lid.add(upright(1.9, 1.24, .06, .08, BODY, 0, .63, 0), screen);
+  g.add(lid);
+  lamp(g, lights, -.8, .096, .66, true);
+});
+
+const termux = surface(400, 810, g => {
+  g.fillStyle = '#0b1219'; g.fillRect(0, 0, 400, 810);
+  g.font = '600 27px "Cascadia Mono", Consolas, monospace'; g.textBaseline = 'middle';
+  [['$ pkg install openssh', '#b6c6d6'], ['$ sshd', '#b6c6d6'], ['$ _', '#ffd400']].forEach(([t, c], i) => {
+    g.fillStyle = c; g.fillText(t, 26, 120 + i * 52, 350);
+  });
+});
+// Android, through the Termux app.
+build('phone', (g, lights) => {
+  g.add(flat(1.1, .8, .1, .1, PLINTH, 0, .05, .1));
+  const phone = new THREE.Group();
+  phone.position.set(0, .1, 0);
+  phone.rotation.x = -.16;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(.74, 1.5), new THREE.MeshBasicMaterial({map: termux.map}));
+  screen.position.set(0, .85, .056);
+  phone.add(upright(.86, 1.65, .1, .15, BODY, 0, .85, 0), screen);
+  g.add(phone);
+  lamp(phone, lights, 0, 1.56, .06);
+});
+
+// A bare development board: the module under its metal can, pin rows, a USB socket.
+build('esp32', (g, lights) => {
+  g.add(flat(2.1, 1.1, .14, .12, PLINTH, 0, .07, 0));
+  g.add(flat(1.9, .8, .05, .05, 0x0f1720, 0, .165, 0));
+  g.add(flat(.6, .5, .08, .02, SILVER, -.3, .23, 0), flat(.3, .6, .015, .02, 0x2c435a, -.78, .198, 0));
+  pins(g, 15, .09, -.5, .24, -.33);
+  pins(g, 15, .09, -.5, .24, .33);
+  g.add(flat(.24, .3, .09, .02, SILVER, .84, .23, 0), flat(.13, .13, .06, .02, SILVER, .5, .22, -.12), flat(.13, .13, .06, .02, SILVER, .5, .22, .12));
+  lamp(g, lights, .25, .195, .1, true);
+});
+
+let pop = 1;
+function show() {
+  for (const [id, m] of Object.entries(models)) m.group.visible = id === machine.id;
+  pop = 0;
+}
+label(() => `Your ${machine.noun}`).position.set(3.15, .05, 1.55);
 
 // ---- the routes: straight runs with rounded corners, through a node each ----
 
@@ -263,8 +393,9 @@ function tube(r, split) {
 
 // ---- what travels over them while you read about paths ----
 
-const files = ['S:\\projects\\api', 'S:\\films\\holiday.mkv', 'S:\\photos', 'S:\\shared\\report.pdf'].map(name => {
+const files = ['projects\\api', 'films\\holiday.mkv', 'photos', 'shared\\report.pdf'].map(path => {
   const art = surface(640, 96, g => {
+    const name = `${machine.letter}:\\${path}`;
     g.font = '700 40px "Cascadia Mono", Consolas, monospace';
     const w = g.measureText(name).width + 48;
     g.fillStyle = '#ffd400'; round(g, 320 - w / 2, 14, w, 68, 14); g.fill();
@@ -284,9 +415,9 @@ const driveArt = surface(640, 240, g => {
   g.fillStyle = '#0f1b28'; round(g, 6, 6, 628, 228, 30); g.fill();
   g.strokeStyle = gone ? '#ffd400' : '#b6c6d6'; g.lineWidth = 5; g.setLineDash(gone ? [18, 14] : []); g.stroke(); g.setLineDash([]);
   g.fillStyle = colour; round(g, 36, 40, 160, 160, 28); g.fill();
-  g.fillStyle = '#080d14'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('S:', 118, 125);
+  g.fillStyle = '#080d14'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(machine.letter + ':', 118, 125);
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  g.fillStyle = '#fff'; g.font = font(750, 48); g.fillText('Home server', 228, 96);
+  g.fillStyle = '#fff'; g.font = font(750, 48); g.fillText(machine.name, 228, 96, 376);
   g.fillStyle = '#ffffff30'; g.fillRect(228, 124, 376, 16);
   if (!gone) { g.fillStyle = colour; g.fillRect(228, 124, 128, 16); }
   g.fillStyle = '#b6c6d6'; g.font = font(500, 34);
@@ -305,6 +436,7 @@ const shotList = {
   paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1, x: -.21, y: 0},
   routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0, x: -.21, y: 0},
   away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0, x: -.21, y: 0},
+  machines: {yaw: -.12, pitch: .5, reach: .92, look: [0, .4, .45], dim: 1, files: 0, x: -.21, y: 0},
   far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: 0,   files: 0, x: -.21, y: 0}
 };
 const sections = [...document.querySelectorAll('[data-shot]')];
@@ -355,7 +487,7 @@ let split = 0;
 function apply() {
   screenArt.paint();
   driveArt.paint();
-  for (const [led, halo] of lights) { led.material.color.set(stateColour()); halo.material.color.set(stateColour()); }
+  for (const {lights} of Object.values(models)) for (const [led, halo] of lights) { led.material.color.set(stateColour()); halo.material.color.set(stateColour()); }
 }
 // Connecting and not answering keep showing the route last used.
 let via = 'wifi';
@@ -363,6 +495,14 @@ addEventListener('drive', e => {
   link = e.detail;
   if (link === 'wifi' || link === 'vpn') via = link;
   apply();
+  draw();
+});
+
+// The page picks which machine is at the other end.
+addEventListener('machine', e => {
+  machine = MACHINES.find(m => m.id === e.detail) || machine;
+  show();
+  redraws.forEach(paint => paint());
   draw();
 });
 
@@ -388,6 +528,8 @@ function frame() {
   farStars.rotation.y = time * .004 + tilt.x * .02;
   nearStars.rotation.y = time * .01 + scrollY * .00005;
   drive.position.y = .45 + Math.sin(time * .9) * .04;
+  pop += (1 - pop) * (snap ? 1 : .12);
+  models[machine.id].group.scale.setScalar(.7 + .3 * pop);
 
   const cut = link === 'gone' || link === 'wait';
   split = snap ? +cut : split + (cut - split) * .08;

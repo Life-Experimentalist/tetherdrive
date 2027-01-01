@@ -81,6 +81,14 @@ section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-
 .cmd button{background:var(--yellow);color:var(--ink);font-weight:800;padding:0 18px;flex:none}
 .under{margin-top:14px;font-size:.95rem}
 
+/* Which machine the other end is. One row of buttons in the first screen, a list further down. */
+svg.g{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pick{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.pick button{display:inline-flex;align-items:center;gap:7px;background:var(--glass);color:var(--white);border:1px solid var(--line);border-radius:999px;padding:6px 14px 6px 11px;font-weight:650;font-size:.92rem}
+.pick button:hover{border-color:var(--white)}
+[aria-pressed=true]{background:var(--yellow)!important;border-color:var(--yellow)!important;color:var(--ink)!important}
+.pick-note{flex-basis:100%;text-align:center;font-size:.92rem;min-height:1.6em;max-width:none;margin-top:-2px}
+
 /* The live readout of the drive in the picture, and the things you can do to it. */
 .console{margin-top:34px;padding-top:20px;border-top:1px solid var(--line)}
 .console .name{display:block;font-weight:800;font-size:1.15rem}
@@ -92,6 +100,18 @@ section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-
 .acts button:hover{border-color:var(--white)}
 .acts button:disabled{opacity:.4;cursor:default}
 [data-link=gone] .acts [data-act=cable],[data-link=wait] .acts [data-act=cable]{background:var(--yellow);border-color:var(--yellow);color:var(--ink)}
+
+.kinds{list-style:none;margin-top:26px}
+.kinds li{border-top:1px solid var(--line)}
+.kinds button{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;background:none;color:inherit;padding:14px 10px;border-radius:8px}
+.kinds button:hover{background:var(--glass)}
+.kinds svg.g{width:26px;height:26px;margin-top:2px}
+.kinds b{font-weight:800}
+.kinds .soft{display:block;font-size:.97rem}
+.badge{font-style:normal;font-size:.76rem;font-weight:800;letter-spacing:.02em;margin-left:8px;padding:1px 8px;border-radius:999px;border:1px solid var(--edge);color:var(--mist);white-space:nowrap}
+[aria-pressed=true] .soft{color:var(--ink)}
+[aria-pressed=true] .badge{border-color:var(--ink);color:var(--ink)}
+.fine{margin-top:18px;font-size:.95rem}
 
 .paths ul{list-style:none;margin-top:32px}
 .paths li{padding:15px 0;border-top:1px solid var(--line)}
@@ -114,6 +134,12 @@ dd{color:var(--mist)}
 .install li::marker{font-weight:900;color:var(--mark)}
 pre{background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem;margin:10px 0}
 
+.link h3{margin-top:30px}
+.link .cmd{margin-top:22px}
+.link pre{margin:12px 0}
+.link p{margin-top:6px}
+.link .cmd code{font-size:.82rem}
+
 footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between}
 #still{position:fixed;right:16px;bottom:16px;z-index:3;background:var(--glass);color:var(--white);border:1px solid var(--edge);border-radius:8px;padding:7px 14px;font-size:.88rem}
 
@@ -125,7 +151,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
   .hero .console{margin-top:30px}
   .copy,.hero .copy{width:100%}
   #still{right:10px;bottom:10px;padding:5px 10px;font-size:.76rem}
-  .paths,.away,.routes{padding-top:44svh}
+  .paths,.away,.routes,.machines{padding-top:44svh}
   .program .cols{grid-template-columns:minmax(0,1fr);gap:40px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.shots img{transition:none}}
@@ -139,6 +165,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
     <b>Tetherdrive</b>
     <nav>
       <a href="#away">When a machine is away</a>
+      <a href="#link">Link a machine</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Life-Experimentalist/tetherdrive">GitHub</a>
       <button type="button" id="theme">
@@ -153,14 +180,23 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
 <section class="hero" data-shot="hero">
   <div class="wrap">
     <div class="copy">
-      <h1>Your server is now drive S:</h1>
-      <p class="lead">Tetherdrive puts a folder from any SSH machine into This PC. Every program on your computer can open it, and the other machine needs nothing new.</p>
+      <h1>Your <span id="noun">server</span> is now drive <span id="letter">S:</span></h1>
+      <p class="lead">Tetherdrive puts a folder from any SSH machine into This PC. Every program on your computer can open it. Nothing is installed on the other machine; only an SSH server has to be running there.</p>
       <div class="cmd">
         <code id="line">irm https://<wbr>tetherdrive.<wbr>vkrishna04.me<wbr>/install.ps1 | iex</code>
-        <button type="button" id="copy">Copy</button>
+        <button type="button" data-copy="line">Copy</button>
       </div>
       <p class="under soft">Paste into PowerShell on Windows 10 or 11. Or <a href="https://github.com/Life-Experimentalist/tetherdrive/releases/latest">download the program</a>.</p>
       <div class="console">
+        <div class="pick" role="group" aria-label="What the other machine is">
+          <button type="button" data-machine="server"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="server"></svg>Server</button>
+          <button type="button" data-machine="pi"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="pi"></svg>Raspberry Pi</button>
+          <button type="button" data-machine="nas"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="nas"></svg>NAS</button>
+          <button type="button" data-machine="laptop"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="laptop"></svg>Laptop</button>
+          <button type="button" data-machine="phone"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="phone"></svg>Phone</button>
+          <button type="button" data-machine="esp32"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="esp32"></svg>ESP32</button>
+        </div>
+        <p class="pick-note soft" id="tried"></p>
         <div role="status"><span class="name">Home server (S:)</span><span class="state">Connected through home Wi-Fi</span></div>
         <div class="acts">
           <button type="button" data-act="home">Leave home</button>
@@ -177,10 +213,10 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
       <h2>If it takes a path, it works</h2>
       <p class="soft">No plugin, no sync folder, no copy to keep up to date. The files stay on the server and your programs treat them like any disk, admin tools and disk analysers included.</p>
       <ul>
-        <li><code>code <em>S:\</em>projects\api</code><span class="soft">Edit on the server from your own editor</span></li>
-        <li><code>vlc <em>S:\</em>films\holiday.mkv</code><span class="soft">Play without downloading it first</span></li>
-        <li><code>python tidy.py <em>S:\</em>photos</code><span class="soft">Run a script here over files there</span></li>
-        <li><code>copy report.pdf <em>S:\</em>shared</code><span class="soft">Or just drag it in Explorer</span></li>
+        <li><code>code <em data-letter>S:\</em>projects\api</code><span class="soft">Edit on the server from your own editor</span></li>
+        <li><code>vlc <em data-letter>S:\</em>films\holiday.mkv</code><span class="soft">Play without downloading it first</span></li>
+        <li><code>python tidy.py <em data-letter>S:\</em>photos</code><span class="soft">Run a script here over files there</span></li>
+        <li><code>copy report.pdf <em data-letter>S:\</em>shared</code><span class="soft">Or just drag it in Explorer</span></li>
       </ul>
     </div>
   </div>
@@ -190,7 +226,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
   <div class="wrap">
     <div class="copy">
       <h2>It finds its own way there</h2>
-      <p class="soft">Give a machine one address that works. Tetherdrive asks it for the others and keeps that list current, so a changed IP mends itself.</p>
+      <p class="soft">Give a machine one address that works. On a Linux machine, Tetherdrive asks it for the others and keeps that list current, so a changed IP mends itself. For anything else you type the addresses in yourself.</p>
       <dl>
         <div><dt>Home Wi-Fi first</dt><dd>When you are on the same network, files go straight across it.</dd></div>
         <div><dt>The VPN when you are away</dt><dd>Addresses on a VPN this PC has are kept too. One that is switched off is tried again once it is back.</dd></div>
@@ -206,7 +242,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
 <section class="away" id="away" data-shot="away">
   <div class="wrap">
     <div class="copy">
-      <h2>A server that drops doesn't freeze Explorer</h2>
+      <h2>A machine that drops doesn't freeze Explorer</h2>
       <p class="soft">Windows waits for a drive that has stopped answering, and This PC hangs while it waits. Tetherdrive takes a silent drive down after about 6 seconds.</p>
       <dl>
         <div><dt>A stand-in holds the letter</dt><dd>It answers at once, holds one note saying what is wrong, and refuses every save. The real drive returns by itself.</dd></div>
@@ -216,6 +252,24 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
         <div><span class="name">Home server (S:)</span><span class="state">Connected through home Wi-Fi</span></div>
         <div class="acts"><button type="button" data-act="cable">Pull the cable</button></div>
       </div>
+    </div>
+  </div>
+</section>
+
+<section class="machines" id="machines" data-shot="machines">
+  <div class="wrap">
+    <div class="copy">
+      <h2>It does not have to be a server</h2>
+      <p class="soft">Any machine that runs an SSH server with SFTP works, and nothing from Tetherdrive goes on it. Pick one to see it in the picture.</p>
+      <ul class="kinds">
+        <li><button type="button" data-machine="server"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="server"></svg><span><b>Home server</b><em class="badge">Tried</em><span class="soft">Any Linux box running sshd. Linux servers are what it has been used with.</span></span></button></li>
+        <li><button type="button" data-machine="pi"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="pi"></svg><span><b>Raspberry Pi</b><em class="badge">Partly tried</em><span class="soft">Turn SSH on and it is a small Linux machine. An Ubuntu arm64 board has been tried, Raspberry Pi OS itself has not.</span></span></button></li>
+        <li><button type="button" data-machine="nas"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="nas"></svg><span><b>NAS</b><em class="badge">Not tried</em><span class="soft">Turn SSH on in its settings. Some NAS systems restrict SFTP or bring their own, so check yours.</span></span></button></li>
+        <li><button type="button" data-machine="laptop"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="laptop"></svg><span><b>Laptop or desktop</b><em class="badge">Partly tried</em><span class="soft">Linux is the same as a server. On a Mac, switch on Remote Login. On Windows, add the OpenSSH Server feature. Neither of those has been tried as the other machine.</span></span></button></li>
+        <li><button type="button" data-machine="phone"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="phone"></svg><span><b>Android phone</b><em class="badge">Not tried</em><span class="soft">Install the Termux app, add openssh and start sshd. It listens on port 8022. An iPhone cannot run an SSH server, so it is not supported.</span></span></button></li>
+        <li><button type="button" data-machine="esp32"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="esp32"></svg><span><b>ESP32 and other boards</b><em class="badge">Not tried</em><span class="soft">Only with firmware that runs an SSH server with SFTP. That is rare and a long shot here.</span></span></button></li>
+      </ul>
+      <p class="soft fine">The drive icons in the app are server, board, desktop and laptop, or a .ico file of your own. There is no phone or ESP32 one yet.</p>
     </div>
   </div>
 </section>
@@ -250,6 +304,32 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
     </ol>
   </div>
 </section>
+<section class="install link" id="link" data-shot="far">
+  <div class="wrap">
+    <h2>Link a machine</h2>
+    <p class="soft">Run one line on the other machine. It prints the values to type into Tetherdrive. It only reads: it installs nothing, writes no file and changes no setting. <a href="share.sh">Read the script</a> first if you like.</p>
+    <div class="cmd">
+      <code id="share">curl -fsSL https://<wbr>tetherdrive.<wbr>vkrishna04.me<wbr>/share.sh | sh</code>
+      <button type="button" data-copy="share">Copy</button>
+    </div>
+    <p class="soft">It works in a shell on Linux, macOS, a Pi, a NAS and Termux. It lists the user, the SSH port, every address the machine has (loopback and link-local left out), whether an SSH server is listening, a folder to share, and the commands you still have to run yourself, such as starting sshd or adding your key.</p>
+
+    <h3>An Android phone</h3>
+    <p class="soft">Install Termux, open it, run <code>pkg install openssh</code> and <code>sshd</code>, then run the line above. Termux listens on port 8022, and the script prints that. A phone's Wi-Fi address changes whenever the router says so, so it will not stay put. Put a VPN on both machines (Tailscale, WARP and the like) and use the phone's VPN address in Tetherdrive, because that one stays the same.</p>
+
+    <h3>A Windows computer as the other machine</h3>
+    <p class="soft">The script is for shells like sh, so on Windows do it in an administrator PowerShell. This is untried here.</p>
+<pre>Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+Start-Service sshd
+Set-Service -Name sshd -StartupType Automatic
+Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' }
+whoami</pre>
+    <p class="soft">Your key goes in <code>C:\Users\name\.ssh\authorized_keys</code>. For an administrator account it goes in <code>C:\ProgramData\ssh\administrators_authorized_keys</code> instead. How a Windows folder is written in the Folder box is not checked, so leave Folder empty the first time.</p>
+
+    <h3>Boards like an ESP32</h3>
+    <p class="soft">There is nothing to run on them. Their address is in your router's list of devices. The script cannot help there, and Tetherdrive cannot ask such a board for more addresses.</p>
+  </div>
+</section>
 </main>
 
 <footer class="wrap">
@@ -263,23 +343,56 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
 (() => {
   // The drive in the picture: which way it is reached, and whether it answers.
   let away = false, cut = false, timers = [];
-  const names = {
-    wifi: ['Home server (S:)', 'Connected through home Wi-Fi'],
-    vpn: ['Home server (S:)', 'Connected through the VPN'],
-    wait: ['Home server (S:)', 'Not answering'],
-    gone: ['Home server (disconnected) (S:)', 'Holds a note and refuses saves'],
-    back: ['Home server (S:)', 'Connecting...']
+  // What can be at the other end: a name, a drive letter, and a small picture (24 by 24, drawn with lines).
+  const machines = window.MACHINES = [
+    {id: 'server', name: 'Home server', noun: 'server', letter: 'S', on: 'the server', note: 'Tried: Linux servers.',
+      glyph: 'M4 4h16v6H4z M4 14h16v6H4z M7.500 7h.01 M7.500 17h.01'},
+    {id: 'pi', name: 'Raspberry Pi', noun: 'Raspberry Pi', letter: 'R', on: 'the Pi', note: 'Partly tried: an Ubuntu arm64 board, not Raspberry Pi OS itself.',
+      glyph: 'M3 7h18v10H3z M7 10h4v4H7z M14 10h4 M14 14h4 M6 4v3 M9 4v3 M12 4v3'},
+    {id: 'nas', name: 'NAS', noun: 'NAS', letter: 'N', on: 'the NAS', note: 'Not tried. SSH must be on, and some NAS systems limit SFTP.',
+      glyph: 'M4 4h16v16H4z M7.500 8v8 M10.500 8v8 M13.500 8v8 M16.500 8v8'},
+    {id: 'laptop', name: 'Laptop', noun: 'laptop', letter: 'L', on: 'the laptop', note: 'Partly tried: Linux yes, macOS and Windows not yet.',
+      glyph: 'M5 5h14v10H5z M2 19h20'},
+    {id: 'phone', name: 'Phone', noun: 'phone', letter: 'P', on: 'the phone', note: 'Not tried. Needs Termux with openssh. Not an iPhone.',
+      glyph: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1z M11 18h2'},
+    {id: 'esp32', name: 'ESP32', noun: 'ESP32', letter: 'E', on: 'the board', note: 'Not tried, a long shot. Needs firmware with an SFTP server.',
+      glyph: 'M7 7h10v10H7z M10 10h4v4h-4z M9.500 3v4 M14.500 3v4 M9.500 17v4 M14.500 17v4 M3 9.500h4 M3 14.500h4 M17 9.500h4 M17 14.500h4'}
+  ];
+  let machine = machines[0];
+  document.body.dataset.machine = machine.id;
+  for (const svg of document.querySelectorAll('[data-glyph]')) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', machines.find(m => m.id === svg.dataset.glyph).glyph);
+    svg.append(path);
+  }
+  const says = {wifi: 'Connected through home Wi-Fi', vpn: 'Connected through the VPN', wait: 'Not answering', gone: 'Holds a note and refuses saves', back: 'Connecting...'};
+  const show = () => {
+    const link = document.body.dataset.link, id = `${machine.name}${link === 'gone' ? ' (disconnected)' : ''} (${machine.letter}:)`;
+    for (const e of document.querySelectorAll('.console .name')) e.textContent = id;
+    for (const e of document.querySelectorAll('.console .state')) e.textContent = says[link];
+    for (const b of document.querySelectorAll('[data-act=home]')) { b.textContent = away ? 'Come home' : 'Leave home'; b.disabled = cut; }
+    for (const b of document.querySelectorAll('[data-act=cable]')) b.textContent = cut ? 'Plug it back in' : 'Pull the cable';
   };
   const set = next => {
     document.body.dataset.link = next;
-    for (const e of document.querySelectorAll('.console .name')) e.textContent = names[next][0];
-    for (const e of document.querySelectorAll('.console .state')) e.textContent = names[next][1];
-    for (const b of document.querySelectorAll('[data-act=home]')) { b.textContent = away ? 'Come home' : 'Leave home'; b.disabled = cut; }
-    for (const b of document.querySelectorAll('[data-act=cable]')) b.textContent = cut ? 'Plug it back in' : 'Pull the cable';
+    show();
     dispatchEvent(new CustomEvent('drive', {detail: next}));
+  };
+  const choose = id => {
+    machine = machines.find(m => m.id === id);
+    document.body.dataset.machine = id;
+    document.getElementById('noun').textContent = machine.noun;
+    document.getElementById('letter').textContent = machine.letter + ':';
+    document.getElementById('tried').textContent = machine.note;
+    for (const e of document.querySelectorAll('[data-letter]')) e.textContent = machine.letter + ':\\';
+    for (const b of document.querySelectorAll('button[data-machine]')) b.setAttribute('aria-pressed', b.dataset.machine === id);
+    show();
+    dispatchEvent(new CustomEvent('machine', {detail: id}));
   };
   const after = (ms, f) => timers.push(setTimeout(f, ms));
   document.addEventListener('click', e => {
+    const pick = e.target.closest && e.target.closest('button[data-machine]');
+    if (pick) return choose(pick.dataset.machine);
     const act = e.target.dataset && e.target.dataset.act;
     if (!act) return;
     timers.forEach(clearTimeout); timers = [];
@@ -289,17 +402,20 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
     else { set('back'); after(1200, () => set(away ? 'vpn' : 'wifi')); }
   });
 
-  const copy = document.getElementById('copy'), line = document.getElementById('line');
-  copy.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(line.textContent);
-      copy.textContent = 'Copied';
-    } catch {
-      getSelection().selectAllChildren(line);
-      copy.textContent = 'Press Ctrl+C';
-    }
-    setTimeout(() => copy.textContent = 'Copy', 2000);
-  };
+  for (const copy of document.querySelectorAll('[data-copy]')) {
+    const line = document.getElementById(copy.dataset.copy);
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(line.textContent);
+        copy.textContent = 'Copied';
+      } catch {
+        getSelection().selectAllChildren(line);
+        copy.textContent = 'Press Ctrl+C';
+      }
+      setTimeout(() => copy.textContent = 'Copy', 2000);
+    };
+  }
+  choose('server');
 
   const root = document.documentElement, theme = document.getElementById('theme');
   const named = () => theme.setAttribute('aria-label', root.dataset.theme === 'light' ? 'Switch to dark' : 'Switch to light');
@@ -332,6 +448,6 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
   }
 })();
 </script>
-<script type="module" src="space.js?v=2"></script>
+<script type="module" src="space.js?v=3"></script>
 </body>
 </html>
