@@ -4,10 +4,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -46,7 +48,12 @@ func serveMCP() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	a := &agentServer{
-		config:  func() (Config, error) { return loadConfig(config) },
+		config: func() (Config, error) {
+			if p := readPause(state); p.on && !p.over(time.Now()) {
+				return Config{}, errors.New(`the user pressed "Disconnect all" in Tetherdrive; ask before going on`)
+			}
+			return loadConfig(config)
+		},
 		dial:    dialSSH,
 		logFile: filepath.Join(state, "agents.log"),
 	}

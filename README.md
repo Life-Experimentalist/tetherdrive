@@ -61,7 +61,7 @@ From version 0.6.0, `tetherdrive skill` writes [a skill](skills/tetherdrive/SKIL
 
 ## The panel
 
-Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. **Disconnect all** removes every drive at once and ends its `ssh` processes, while the icon stays. **Reconnect now** brings them back, or pick 30 minutes, 1 hour or 3 hours and they come back by themselves. It stays that way through a restart.
+Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. **Disconnect all** removes every drive at once and ends its `ssh` processes, and AI agents are refused too, while the icon stays. **Reconnect now** brings them back, or pick 30 minutes, 1 hour or 3 hours and they come back by themselves. It stays that way through a restart.
 
 Nothing opens or pops up by itself. Notes by the clock only answer something you just did. The gear has **Start with Windows**, the settings file, the log folder and **Quit**. The panel follows the light or dark setting of Windows and can be used with the keyboard alone.
 
