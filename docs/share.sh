@@ -159,7 +159,7 @@ row "User" "$user"
 row "Key file" "the PC's private key (empty uses the ones SSH finds by itself)"
 row "Folder" "$home"
 if [ -n "$(printf '%s\n' "$addrs" | sed -n 2p)" ]; then
-  row "Other addresses" "the rest of the list above, with commas between (optional)"
+  row "Other addresses" "the others above except container networks, with commas between (optional)"
 fi
 say "A phone's Wi-Fi address changes. If this machine has a VPN address (Tailscale,"
 say "WARP and the like) that the PC has too, use that one as the Address."
