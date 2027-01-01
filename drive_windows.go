@@ -220,6 +220,10 @@ func (d *drive) run() {
 			rest(awayWait)
 			continue
 		}
+		via = d.nearer(via)
+		if d.stopping() {
+			return
+		}
 		d.mu.Lock()
 		d.via = via
 		d.mu.Unlock()
@@ -381,7 +385,33 @@ func (d *drive) answers(hosts []string, soon bool) (route, error) {
 	}
 	d.hangUp = cancel
 	d.mu.Unlock()
-	return pickRoute(ctx, d.m.Port, hosts, soon || d.m.OtherHosts != nil)
+	return pickRoute(ctx, d.m.Port, hosts, soon || len(d.m.hosts()) > 1)
+}
+
+// nearer is for a way to the machine that goes beyond this PC's own networks.
+// It asks the machine for an address on one of them, and gives that way if the
+// machine has one.
+func (d *drive) nearer(via route) route {
+	if onNetworks(localNetworks(), via.host) {
+		return via
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), dialTime)
+	defer cancel()
+	d.mu.Lock()
+	if d.gone {
+		d.mu.Unlock()
+		return via
+	}
+	d.hangUp = cancel
+	d.mu.Unlock()
+	found := learn(ctx, d.m, via.host)
+	found = slices.DeleteFunc(found, func(h string) bool { return d.failed[h] })
+	if len(found) > 0 {
+		if r, err := d.answers(found, true); err == nil {
+			return r
+		}
+	}
+	return via
 }
 
 // mounted never waits longer than limit, since a stalled mount can hang a plain

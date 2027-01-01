@@ -19,6 +19,15 @@ import (
 // sshArgs builds the command for an agent's connection. Nothing an agent sends
 // is ever part of it. Read only is enforced by the server itself through -R.
 func sshArgs(m Machine, host string) []string {
+	remote := m.SFTPServer
+	if m.ReadOnly || !m.Agents.Write {
+		remote += " -R"
+	}
+	return sshTo(m, host, remote)
+}
+
+// sshTo builds the command that runs remote on the machine through host.
+func sshTo(m Machine, host, remote string) []string {
 	a := []string{
 		"-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes",
@@ -29,10 +38,6 @@ func sshArgs(m Machine, host string) []string {
 	}
 	if alias := m.keyAlias(host); alias != "" {
 		a = append(a, "-o", "HostKeyAlias="+alias)
-	}
-	remote := m.SFTPServer
-	if m.ReadOnly || !m.Agents.Write {
-		remote += " -R"
 	}
 	return append(a, "--", host, remote)
 }
@@ -49,7 +54,7 @@ func sshProgram() string {
 func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
 
 func dialSSH(ctx context.Context, m Machine) (*session, error) {
-	if m.OtherHosts == nil {
+	if len(m.hosts()) == 1 {
 		return startSFTP(ctx, exec.Command(sshProgram(), sshArgs(m, m.Host)...))
 	}
 	var failed routeErrors
