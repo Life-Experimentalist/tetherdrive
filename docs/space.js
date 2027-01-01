@@ -1,44 +1,48 @@
-// The picture behind the page: this PC, the other machine, and the two ways between
-// them, in space. The camera moves as you scroll; the drive's state comes from the
-// page as "drive" events. Without WebGL the page keeps its plain background.
+// The picture behind the page: a diagram of this PC, the other machine and the two
+// routes between them, laid out on a floor in space. The camera moves as you scroll;
+// the drive's state comes from the page as "drive" events. Without WebGL the page
+// keeps its plain background.
 import * as THREE from 'three';
-import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {TextGeometry} from 'three/addons/geometries/TextGeometry.js';
-import {FontLoader} from 'three/addons/loaders/FontLoader.js';
 
 const sky = document.getElementById('sky');
 const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: 'low-power'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 sky.append(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, 1, .1, 600);
-const YELLOW = 0xffd400, MIST = 0xc5ccff, BLUE = 0x2233cc;
+const camera = new THREE.PerspectiveCamera(28, 1, .1, 600);
+const YELLOW = 0xffd400, MIST = 0xc5ccff, GREEN = 0x3dd68c;
 
-scene.add(new THREE.HemisphereLight(0xdfe4ff, 0x101660, 1.5));
-const sun = new THREE.DirectionalLight(0xffffff, 1.8);
-sun.position.set(-4, 6, 8);
+scene.add(new THREE.HemisphereLight(0xdfe4ff, 0x101660, 1.7));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-4, 8, 6);
 scene.add(sun);
-const lamp = new THREE.PointLight(YELLOW, 14, 12);
-lamp.position.set(0, -1.2, 2);
-scene.add(lamp);
 
-// ---- sky: two depths of stars and a few clouds of gas ----
+// ---- drawing on canvases, for textures ----
 
-function canvas(w, h, draw) {
+const font = (weight, size) => `${weight} ${size}px Archivo, "Segoe UI", sans-serif`;
+const redraws = [];
+function surface(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  const g = c.getContext('2d');
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const paint = () => { g.clearRect(0, 0, w, h); draw(g, w, h); map.needsUpdate = true; };
+  paint();
+  redraws.push(paint);
+  return {map, paint};
 }
-const glow = canvas(128, 128, g => {
+function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+// ---- the sky ----
+
+const glow = surface(128, 128, g => {
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, '#ffffffff'); r.addColorStop(.25, '#ffffff88'); r.addColorStop(1, '#ffffff00');
+  r.addColorStop(0, '#ffffffff'); r.addColorStop(.25, '#ffffff77'); r.addColorStop(1, '#ffffff00');
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
-});
+}).map;
 const sprite = (color, size, opacity = 1) => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: glow, color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
   s.scale.setScalar(size);
@@ -52,7 +56,7 @@ function stars(count, size, near, far) {
   for (let i = 0; i < count; i++) {
     const v = new THREE.Vector3(rand() - .5, rand() - .5, rand() - .5).normalize().multiplyScalar(near + rand() * (far - near));
     pos.set([v.x, v.y, v.z], i * 3);
-    c.set([0xffffff, MIST, 0x8fa0ff, 0xffe9a0][Math.floor(rand() * 4)]);
+    c.set([0xffffff, MIST, 0x8fa0ff][Math.floor(rand() * 3)]);
     col.set([c.r, c.g, c.b], i * 3);
   }
   const geo = new THREE.BufferGeometry();
@@ -60,175 +64,253 @@ function stars(count, size, near, far) {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return new THREE.Points(geo, new THREE.PointsMaterial({size, map: glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
 }
-const farStars = stars(2600, .9, 70, 200), nearStars = stars(500, .35, 24, 60);
+const farStars = stars(2000, .9, 80, 220), nearStars = stars(260, .3, 30, 70);
 scene.add(farStars, nearStars);
 
-const gas = new THREE.Group();
-for (const [x, y, z, s, c, o] of [[18, 6, -50, 60, BLUE, .6], [-34, -14, -60, 70, 0x4a2fc0, .4], [6, -22, -45, 44, 0x1668b0, .3], [40, -2, -70, 50, 0x6a3ad0, .35]]) {
+for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x2233cc, .55], [-30, -20, -60, 70, 0x4a2fc0, .3]]) {
   const cloud = sprite(c, s, o);
   cloud.position.set(x, y, z);
-  gas.add(cloud);
-}
-scene.add(gas);
-
-// ---- the two machines ----
-
-const solid = (color, extra) => new THREE.MeshStandardMaterial({color, roughness: .38, metalness: .25, ...extra});
-const box = (w, h, d, r, material) => new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 4, r), material);
-
-const pc = new THREE.Group();
-const screenCanvas = document.createElement('canvas');
-screenCanvas.width = 640; screenCanvas.height = 420;
-const screenMap = new THREE.CanvasTexture(screenCanvas);
-screenMap.colorSpace = THREE.SRGBColorSpace;
-screenMap.anisotropy = 4;
-pc.add(box(3, 2.04, .16, .07, solid(0x232a78)));
-const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.86, 1.88), new THREE.MeshBasicMaterial({map: screenMap}));
-screen.position.z = .085;
-const neck = box(.22, .5, .1, .03, solid(0x232a78)), foot = box(1.2, .08, .7, .03, solid(0x232a78));
-neck.position.set(0, -1.22, -.05);
-foot.position.set(0, -1.48, .1);
-pc.add(screen, neck, foot);
-pc.position.set(-3.1, .1, 0);
-pc.rotation.y = .32;
-scene.add(pc);
-
-function drawScreen(link) {
-  const g = screenCanvas.getContext('2d'), font = (w, s) => `${w} ${s}px Archivo, "Segoe UI", sans-serif`;
-  g.fillStyle = '#0b0f45'; g.fillRect(0, 0, 640, 420);
-  g.fillStyle = '#fff'; g.font = font(800, 40); g.fillText('This PC', 34, 66);
-  const drive = (y, name, note, fill, colour) => {
-    g.fillStyle = '#ffffff14'; g.fillRect(24, y, 592, 130);
-    g.fillStyle = colour; g.fillRect(48, y + 34, 62, 62);
-    g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52);
-    g.fillStyle = '#ffffff30'; g.fillRect(134, y + 68, 456, 14);
-    g.fillStyle = colour; g.fillRect(134, y + 68, 456 * fill, 14);
-    g.fillStyle = '#c5ccff'; g.font = font(400, 24); g.fillText(note, 134, y + 112);
-  };
-  drive(100, 'Local Disk (C:)', 'On this computer', .58, '#8fa0ff');
-  const gone = link === 'gone';
-  drive(250, gone ? 'Home server (disconnected) (S:)' : 'Home server (S:)',
-    {wifi: 'On the server, over home Wi-Fi', vpn: 'On the server, over the VPN', wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
-    gone ? 0 : .34, gone || link === 'wait' || link === 'back' ? '#ffd400' : '#3dd68c');
-  screenMap.needsUpdate = true;
+  scene.add(cloud);
 }
 
-const server = new THREE.Group(), lights = [];
-for (let i = 0; i < 3; i++) {
-  const unit = box(1.7, .5, 1.1, .09, solid(0x2a34a0));
-  unit.position.y = (i - 1) * .58;
-  const slot = box(.8, .07, .02, .01, solid(0x0b0f45));
-  slot.position.set(-.25, unit.position.y, .56);
-  const led = new THREE.Mesh(new THREE.SphereGeometry(.055, 12, 12), new THREE.MeshBasicMaterial({color: 0x3dd68c}));
-  led.position.set(.6, unit.position.y, .57);
-  const halo = sprite(0x3dd68c, .45);
-  halo.position.copy(led.position);
-  lights.push([led, halo]);
-  server.add(unit, slot, led, halo);
-}
-// The air around it, brightest at the rim.
-server.add(new THREE.Mesh(new THREE.SphereGeometry(1.75, 48, 48), new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-  vertexShader: 'varying float rim;void main(){vec4 p=modelViewMatrix*vec4(position,1.);rim=1.-abs(dot(normalize(normalMatrix*normal),normalize(-p.xyz)));gl_Position=projectionMatrix*p;}',
-  fragmentShader: 'varying float rim;void main(){gl_FragColor=vec4(.35,.45,1.,pow(rim,3.)*.75);}'
-})));
-const rings = new THREE.Group();
-for (const [r, o] of [[2.15, .5], [2.5, .22]]) {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, .008, 8, 160), new THREE.MeshBasicMaterial({color: MIST, transparent: true, opacity: o}));
-  ring.rotation.x = 1.38;
-  rings.add(ring);
-}
-const moon = new THREE.Mesh(new THREE.SphereGeometry(.09, 20, 20), solid(MIST));
-rings.add(moon);
-server.add(rings);
-server.position.set(3.2, .1, -.4);
-server.rotation.y = -.42;
-scene.add(server);
+// A floor grid that fades out around the diagram, so there is a sense of depth.
+const grid = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  vertexShader: 'varying vec2 at;void main(){at=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader: 'varying vec2 at;void main(){vec2 g=abs(fract(at/.8-.5)-.5)/fwidth(at/.8);float line=1.-min(min(g.x,g.y),1.);float fade=1.-smoothstep(2.,11.,length(at*vec2(.75,1.)));gl_FragColor=vec4(.55,.62,1.,line*fade*.22);}'
+}));
+grid.rotation.x = -Math.PI / 2;
+grid.position.y = -.02;
+scene.add(grid);
 
-// ---- the ways between them ----
+// ---- building blocks ----
 
-function label(text, colour = '#ffffff', height = .34) {
-  const width = 640;
-  const t = canvas(width, 96, g => {
-    g.font = '700 50px Archivo, "Segoe UI", sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = '#070a2e'; g.shadowBlur = 12;
-    g.fillStyle = colour; g.fillText(text, width / 2, 50);
+const solid = color => new THREE.MeshStandardMaterial({color, roughness: .45, metalness: .2});
+
+function outline(w, h, r) {
+  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y); s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  s.lineTo(x + w, y + h - r); s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  s.lineTo(x + r, y + h); s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(x, y + r); s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  return s;
+}
+// A slab with rounded corners, w by h seen from the front, d deep.
+function slab(w, h, d, r, material) {
+  const geo = new THREE.ExtrudeGeometry(outline(w, h, r), {depth: d, bevelEnabled: false, curveSegments: 8});
+  geo.translate(0, 0, -d / 2);
+  return new THREE.Mesh(geo, material);
+}
+// A flat zone on the floor with a thin edge, one for each end of the diagram.
+function plate(x, w, d) {
+  const shape = outline(w, d, .22);
+  const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 8), new THREE.MeshBasicMaterial({color: 0x141b6e, transparent: true, opacity: .55, depthWrite: false}));
+  const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(shape.getPoints(8)), new THREE.LineBasicMaterial({color: MIST, transparent: true, opacity: .4}));
+  for (const part of [fill, edge]) { part.rotation.x = -Math.PI / 2; part.position.x = x; scene.add(part); }
+}
+// A name that always faces the reader.
+function label(text, height = .36, colour = '#ffffff') {
+  const art = surface(640, 96, g => {
+    g.font = font(700, 48); g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = '#070a2e'; g.shadowBlur = 14;
+    g.fillStyle = colour; g.fillText(text, 320, 50); g.fillText(text, 320, 50);
   });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: t, transparent: true, depthWrite: false}));
-  s.scale.set(height * width / 96, height, 1);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
+  s.scale.set(height * 640 / 96, height, 1);
+  s.renderOrder = 2;
+  scene.add(s);
   return s;
 }
 
-const from = new THREE.Vector3(-1.7, .1, .25), to = new THREE.Vector3(2.3, .1, 0);
-function route(bend, name) {
-  const mid = from.clone().lerp(to, .5).add(bend);
-  const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
-  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(80)),
-    new THREE.LineDashedMaterial({color: MIST, dashSize: .12, gapSize: .14, transparent: true, opacity: .45}));
+// ---- this PC ----
+
+let link = document.body.dataset.link;
+const stateColour = () => link === 'wifi' || link === 'vpn' ? '#3dd68c' : '#ffd400';
+
+plate(-3.15, 2.7, 2.3);
+const pc = new THREE.Group();
+const screenArt = surface(640, 420, g => {
+  g.fillStyle = '#0b0f45'; g.fillRect(0, 0, 640, 420);
+  g.fillStyle = '#fff'; g.font = font(750, 40); g.fillText('This PC', 34, 66);
+  const drive = (y, name, note, fill, colour) => {
+    g.fillStyle = '#ffffff14'; round(g, 24, y, 592, 134, 14); g.fill();
+    g.fillStyle = colour; round(g, 48, y + 36, 62, 62, 12); g.fill();
+    g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52);
+    g.fillStyle = '#ffffff30'; g.fillRect(134, y + 68, 456, 14);
+    g.fillStyle = colour; g.fillRect(134, y + 68, 456 * fill, 14);
+    g.fillStyle = '#c5ccff'; g.font = font(500, 25); g.fillText(note, 134, y + 114);
+  };
+  drive(96, 'Local Disk (C:)', 'On this computer', .58, '#8fa0ff');
+  const gone = link === 'gone';
+  drive(250, gone ? 'Home server (disconnected) (S:)' : 'Home server (S:)',
+    {wifi: 'On the server, over home Wi-Fi', vpn: 'On the server, over the VPN', wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
+    gone ? 0 : .34, stateColour());
+});
+const monitor = slab(2.3, 1.56, .12, .09, solid(0x2b338c));
+monitor.position.y = 1.2;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 1.42), new THREE.MeshBasicMaterial({map: screenArt.map}));
+screen.position.set(0, 1.2, .065);
+const neck = slab(.26, .42, .08, .03, solid(0x4a55b8));
+neck.position.set(0, .24, -.04);
+const foot = slab(.9, .55, .07, .1, solid(0x4a55b8));
+foot.rotation.x = -Math.PI / 2;
+foot.position.set(0, .04, 0);
+pc.add(monitor, screen, neck, foot);
+pc.position.set(-3.15, 0, -.1);
+pc.rotation.y = .2;
+scene.add(pc);
+label('This PC').position.set(-3.15, .05, 1.55);
+
+// ---- the server ----
+
+plate(3.15, 2.5, 2.3);
+const server = new THREE.Group(), lights = [];
+for (let i = 0; i < 3; i++) {
+  const unit = slab(1.6, .44, .95, .07, solid(0x2b338c));
+  unit.position.y = .28 + i * .52;
+  server.add(unit);
+  for (let j = 0; j < 5; j++) {
+    const vent = slab(.07, .24, .02, .03, solid(0x0b0f45));
+    vent.position.set(-.6 + j * .14, unit.position.y, .49);
+    server.add(vent);
+  }
+  const led = new THREE.Mesh(new THREE.CircleGeometry(.055, 24), new THREE.MeshBasicMaterial({color: GREEN}));
+  led.position.set(.56, unit.position.y, .485);
+  const halo = sprite(GREEN, .36, .8);
+  halo.position.set(.56, unit.position.y, .52);
+  lights.push([led, halo]);
+  server.add(led, halo);
+}
+server.position.set(3.15, 0, -.1);
+server.rotation.y = -.2;
+scene.add(server);
+label('Your server').position.set(3.15, .05, 1.55);
+
+// ---- the routes: straight runs with rounded corners, through a node each ----
+
+function trace(z) {
+  const p = (x, z) => new THREE.Vector3(x, .07, z);
+  const corners = [p(-1.9, 0), p(-1.35, 0), p(-1.35, z), p(1.35, z), p(1.35, 0), p(1.95, 0)];
+  const path = new THREE.CurvePath(), r = .3;
+  let from = corners[0];
+  for (let i = 1; i < corners.length - 1; i++) {
+    const at = corners[i];
+    const into = at.clone().add(corners[i - 1].clone().sub(at).setLength(r));
+    const out = at.clone().add(corners[i + 1].clone().sub(at).setLength(r));
+    path.add(new THREE.LineCurve3(from, into));
+    path.add(new THREE.QuadraticBezierCurve3(into, at, out));
+    from = out;
+  }
+  path.add(new THREE.LineCurve3(from, corners.at(-1)));
+  return path;
+}
+
+function node(z, name, icon) {
+  const art = surface(256, 256, g => {
+    g.fillStyle = '#0b0f45'; round(g, 4, 4, 248, 248, 52); g.fill();
+    g.strokeStyle = '#c5ccff'; g.lineWidth = 6; g.stroke();
+    g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 16; g.lineCap = 'round'; g.lineJoin = 'round';
+    icon(g);
+  });
+  const body = slab(.74, .74, .14, .16, solid(0x232a78));
+  body.rotation.x = -Math.PI / 2;
+  body.position.set(0, .07, z);
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(.74, .74), new THREE.MeshBasicMaterial({map: art.map, transparent: true}));
+  top.rotation.x = -Math.PI / 2;
+  top.position.set(0, .145, z);
+  scene.add(body, top);
+  const tag = label(name, .32);
+  tag.position.set(0, .55, z - .42);
+  return tag;
+}
+const wifiIcon = g => {
+  for (const r of [34, 70, 106]) { g.beginPath(); g.arc(128, 182, r, Math.PI * 1.25, Math.PI * 1.75); g.stroke(); }
+  g.beginPath(); g.arc(128, 182, 11, 0, Math.PI * 2); g.fill();
+};
+const vpnIcon = g => {
+  g.beginPath(); g.moveTo(128, 56); g.lineTo(190, 80); g.lineTo(190, 128);
+  g.bezierCurveTo(190, 170, 160, 192, 128, 204); g.bezierCurveTo(96, 192, 66, 170, 66, 128);
+  g.lineTo(66, 80); g.closePath(); g.stroke();
+  g.beginPath(); g.moveTo(100, 128); g.lineTo(122, 150); g.lineTo(160, 108); g.stroke();
+};
+
+function route(z, name, icon) {
+  const curve = trace(z);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getSpacedPoints(240)),
+    new THREE.LineDashedMaterial({color: MIST, dashSize: .1, gapSize: .1, transparent: true, opacity: .45}));
   line.computeLineDistances();
   const material = new THREE.MeshBasicMaterial({color: YELLOW, transparent: true});
   const halves = [new THREE.Mesh(new THREE.BufferGeometry(), material), new THREE.Mesh(new THREE.BufferGeometry(), material)];
-  const pulses = Array.from({length: 7}, () => sprite(0xfff0a0, .34));
-  const tag = label(name);
-  tag.position.copy(curve.getPoint(.5)).add(new THREE.Vector3(0, bend.y > 0 ? .34 : -.34, 0));
-  scene.add(line, ...halves, ...pulses, tag);
-  return {curve, line, material, halves, pulses, tag, on: 0, split: -1};
+  const ends = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(.075, 16, 16), material));
+  const pulses = Array.from({length: 5}, () => sprite(0xfff6c8, .3));
+  scene.add(line, ...halves, ...ends, ...pulses);
+  return {curve, line, material, halves, ends, pulses, tag: node(z, name, icon), on: 0, split: -1};
 }
-const routes = {wifi: route(new THREE.Vector3(0, -1.15, 1), 'Home Wi-Fi'), vpn: route(new THREE.Vector3(0, 2.9, -1.6), 'VPN')};
+const routes = {wifi: route(1.05, 'Home Wi-Fi', wifiIcon), vpn: route(-1.55, 'VPN', vpnIcon)};
 
-// A cut cable hangs from both ends.
+// A cut route stops short on both sides of the middle.
 function tube(r, split) {
-  if (Math.abs(r.split - split) < .002) return;
+  if (Math.abs(r.split - split) < .004) return;
   r.split = split;
   r.halves.forEach((mesh, side) => {
+    const end = .5 - split * .14;
     const points = [];
-    for (let i = 0; i <= 24; i++) {
-      const u = i / 24 * (.5 - split * .17);
-      const p = r.curve.getPoint(side ? 1 - u : u);
-      p.y -= split * 1.25 * Math.pow(i / 24, 2.2);
-      points.push(p);
+    for (let i = 0; i <= 90; i++) {
+      const u = i / 90 * end;
+      points.push(r.curve.getPointAt(side ? 1 - u : u));
     }
+    r.ends[side].position.copy(points.at(-1));
     mesh.geometry.dispose();
-    mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, .032, 8);
+    mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, false, 'centripetal'), 120, .034, 10);
   });
 }
 
 // ---- what travels over them while you read about paths ----
 
 const files = ['S:\\projects\\api', 'S:\\films\\holiday.mkv', 'S:\\photos', 'S:\\shared\\report.pdf'].map(name => {
-  const s = label(name, '#ffd400', .3);
+  const art = surface(640, 96, g => {
+    g.font = '700 40px "Cascadia Mono", Consolas, monospace';
+    const w = g.measureText(name).width + 48;
+    g.fillStyle = '#ffd400'; round(g, 320 - w / 2, 14, w, 68, 14); g.fill();
+    g.fillStyle = '#070a2e'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 320, 50);
+  });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
+  s.scale.set(2.2, .33, 1);
+  s.renderOrder = 3;
   scene.add(s);
   return s;
 });
 
-// ---- the letter itself ----
+// ---- the drive itself, in front: what all of this gives you ----
 
-const letter = new THREE.Group();
-letter.position.set(.15, -2.35, .9);
-scene.add(letter);
-const face = solid(0xffffff), side = solid(BLUE, {emissive: 0x0d1466});
-const wire = new THREE.LineBasicMaterial({color: YELLOW});
-let full, ghost;
-new FontLoader().load('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/fonts/helvetiker_bold.typeface.json', font => {
-  const geo = new TextGeometry('S:', {font, size: 1.3, depth: .5, curveSegments: 10, bevelEnabled: true, bevelThickness: .04, bevelSize: .025, bevelSegments: 3});
-  geo.center();
-  full = new THREE.Mesh(geo, [face, side]);
-  ghost = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), wire);
-  letter.add(full, ghost);
-  apply();
-  draw();
+const driveArt = surface(640, 240, g => {
+  const gone = link === 'gone', colour = stateColour();
+  g.fillStyle = '#0b0f45'; round(g, 6, 6, 628, 228, 30); g.fill();
+  g.strokeStyle = gone ? '#ffd400' : '#c5ccff'; g.lineWidth = 5; g.setLineDash(gone ? [18, 14] : []); g.stroke(); g.setLineDash([]);
+  g.fillStyle = colour; round(g, 36, 40, 160, 160, 28); g.fill();
+  g.fillStyle = '#070a2e'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('S:', 118, 125);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillStyle = '#fff'; g.font = font(750, 48); g.fillText('Home server', 228, 96);
+  g.fillStyle = '#ffffff30'; g.fillRect(228, 124, 376, 16);
+  if (!gone) { g.fillStyle = colour; g.fillRect(228, 124, 128, 16); }
+  g.fillStyle = '#c5ccff'; g.font = font(500, 34);
+  g.fillText({wifi: 'Connected', vpn: 'Connected', wait: 'Not answering', back: 'Connecting...', gone: 'Disconnected'}[link], 228, 190);
 });
+const drive = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .9), new THREE.MeshBasicMaterial({map: driveArt.map, transparent: true}));
+drive.position.set(0, .45, 3.15);
+drive.rotation.x = -.45;
+scene.add(drive);
 
 // ---- camera: one place for each part of the page ----
 
-// yaw and pitch turn around the scene, reach scales the distance, look is what is centred.
+// yaw and pitch turn around the diagram, reach scales the distance, look is what is centred.
 const shotList = {
-  hero:   {yaw: -.12, pitch: .1,  reach: 1,    look: [0, -.35, 0],  dim: 1,   files: 0},
-  paths:  {yaw: .5,   pitch: .14, reach: .92,  look: [.3, -.2, 0],  dim: 1,   files: 1},
-  routes: {yaw: 0,    pitch: .62, reach: 1.04, look: [0, .1, -.2],  dim: 1,   files: 0},
-  away:   {yaw: -.42, pitch: .06, reach: .94,  look: [0, -.5, 0],   dim: 1,   files: 0},
-  far:    {yaw: .25,  pitch: .3,  reach: 2.4,  look: [0, 0, 0],     dim: .28, files: 0}
+  hero:   {yaw: 0,    pitch: .52, reach: 1,    look: [0, .4, .45], dim: 1,   files: 0},
+  paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1},
+  routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0},
+  away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0},
+  far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: .2,  files: 0}
 };
 const sections = [...document.querySelectorAll('[data-shot]')];
 const shot = {yaw: 0, pitch: 0, reach: 1, look: new THREE.Vector3(), dim: 1, files: 0};
@@ -246,29 +328,28 @@ function scrolled() {
   aim.look.fromArray(a.look).lerp(new THREE.Vector3().fromArray(b.look), k);
 }
 
-let width = 0, height = 0, distance = 14;
+let width = 0, height = 0, distance = 20;
 function resize() {
   width = sky.clientWidth; height = sky.clientHeight;
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   const narrow = innerWidth <= 900;
   // On a wide screen the picture sits right of the text, on a phone above it.
-  const share = narrow ? 1 : .56;
+  const share = narrow ? 1 : .55;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  distance = Math.max(10.5 / (2 * tan * camera.aspect * share), narrow ? 7 / (2 * tan * .42) : 7.4 / (2 * tan));
-  camera.setViewOffset(width, height, narrow ? 0 : -width * .22, narrow ? height * .24 : 0, width, height);
+  distance = Math.max(9.4 / (2 * tan * camera.aspect * share), narrow ? 5 / (2 * tan * .42) : 6.6 / (2 * tan));
+  camera.setViewOffset(width, height, narrow ? 0 : -width * .21, narrow ? height * .24 : 0, width, height);
   camera.updateProjectionMatrix();
   scrolled();
 }
 
 // ---- the drive's state ----
 
-let link = document.body.dataset.link, split = 0;
+let split = 0;
 function apply() {
-  drawScreen(link);
-  const colour = link === 'gone' || link === 'wait' || link === 'back' ? YELLOW : 0x3dd68c;
-  for (const [led, halo] of lights) { led.material.color.set(colour); halo.material.color.set(colour); }
-  if (full) { full.visible = link !== 'gone'; ghost.visible = link === 'gone'; }
+  screenArt.paint();
+  driveArt.paint();
+  for (const [led, halo] of lights) { led.material.color.set(stateColour()); halo.material.color.set(stateColour()); }
 }
 // Connecting and not answering keep showing the route last used.
 let via = 'wifi';
@@ -281,6 +362,7 @@ addEventListener('drive', e => {
 
 // ---- drawing ----
 
+const cross = label('✕', .55, '#ffd400');
 const pointer = new THREE.Vector2(), tilt = new THREE.Vector2();
 let time = 0, last = 0, playing = false, snap = true;
 
@@ -290,43 +372,41 @@ function frame() {
   shot.look.lerp(aim.look, ease);
   tilt.lerp(pointer, snap ? 1 : .05);
 
-  const yaw = shot.yaw + tilt.x * .16 + Math.sin(time * .17) * .03, pitch = shot.pitch + tilt.y * .1, d = distance * shot.reach;
+  const yaw = shot.yaw + tilt.x * .12, pitch = shot.pitch + tilt.y * .06, d = distance * shot.reach;
   camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(shot.look);
   camera.lookAt(shot.look);
   renderer.domElement.style.opacity = innerWidth <= 900 ? Math.min(shot.dim, scrollY > innerHeight * .4 ? .55 : 1) : shot.dim;
 
   farStars.rotation.y = time * .004 + tilt.x * .02;
-  nearStars.rotation.y = time * .012 + scrollY * .00006;
-  nearStars.rotation.x = scrollY * .00009;
-  pc.position.y = .1 + Math.sin(time * .8) * .06;
-  server.position.y = .1 + Math.sin(time * .8 + 2) * .08;
-  moon.position.set(Math.cos(time * .6) * 2.15, Math.sin(time * .6) * .41, Math.sin(time * .6) * 2.11);
-  letter.rotation.y = Math.sin(time * .5) * .35 + tilt.x * .3;
-  letter.position.y = -2.35 + Math.sin(time * .9) * .07;
+  nearStars.rotation.y = time * .01 + scrollY * .00005;
+  drive.position.y = .45 + Math.sin(time * .9) * .04;
 
   const cut = link === 'gone' || link === 'wait';
-  split = snap ? +cut : split + (cut - split) * .06;
+  split = snap ? +cut : split + (cut - split) * .08;
   for (const [name, r] of Object.entries(routes)) {
     const used = name === via;
     r.on += ((used ? 1 : 0) - r.on) * (snap ? 1 : .09);
     tube(r, used ? split : 0);
-    r.material.opacity = r.on * (link === 'back' ? .45 + .45 * Math.sin(time * 9) : 1);
+    r.material.opacity = r.on * (link === 'back' ? .55 + .45 * Math.sin(time * 9) : 1);
     for (const h of r.halves) h.visible = r.on > .02;
-    r.line.material.opacity = .42 * (1 - r.on);
-    r.tag.material.opacity = (.45 + .55 * r.on) * Math.min(shot.dim, 1);
+    for (const e of r.ends) e.visible = r.on > .5 && split > .1;
+    r.line.material.opacity = .45 * (1 - r.on);
+    r.tag.material.opacity = .55 + .45 * r.on;
     r.pulses.forEach((p, i) => {
-      const u = (time * .22 + i / r.pulses.length) % 1;
-      p.position.copy(r.curve.getPoint(u));
+      const u = (time * .2 + i / r.pulses.length) % 1;
+      p.position.copy(r.curve.getPointAt(u));
       p.material.opacity = (1 - split) * r.on * Math.sin(u * Math.PI);
     });
   }
+  cross.position.copy(routes[via].curve.getPointAt(.5)).y = .2;
+  cross.material.opacity = split;
   // One path at a time, so the names never run into each other.
   const turn = (time * .24) % files.length;
   files.forEach((f, i) => {
     const u = THREE.MathUtils.clamp(turn - i, 0, 1);
-    f.position.copy(routes[via].curve.getPoint(u));
-    f.position.y += .45;
-    f.material.opacity = shot.files * (1 - split) * Math.min(1, Math.sin(u * Math.PI) * 1.6);
+    f.position.copy(routes[via].curve.getPointAt(u));
+    f.position.y = 2.1;
+    f.material.opacity = shot.files * (1 - split) * Math.min(1, Math.sin(u * Math.PI) * 1.8);
   });
 
   renderer.render(scene, camera);
@@ -365,4 +445,4 @@ time = 2;
 draw();
 button.hidden = false;
 play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
-document.fonts.ready.then(() => { apply(); draw(); });
+document.fonts.ready.then(() => { redraws.forEach(paint => paint()); draw(); });
