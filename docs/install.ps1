@@ -6,15 +6,70 @@
 #
 #   & ([scriptblock]::Create((irm https://tetherdrive.vkrishna04.me/install.ps1))) -FromSource
 #
+# Remove it again (your settings are kept):
+#
+#   & ([scriptblock]::Create((irm https://tetherdrive.vkrishna04.me/install.ps1))) -Uninstall
+#
 # There is one install folder, so an update replaces the copy you have.
 param(
     [switch]$FromSource,   # build with Go rather than download the release
     [switch]$NoStart,
+    [switch]$Uninstall,    # remove the program and what the install set up
     [string]$Dir = (Join-Path $env:LOCALAPPDATA 'Programs\Tetherdrive')
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+# Asks the running copy to quit, which takes its drives away cleanly.
+function Stop-Tetherdrive($exe) {
+    $running = Get-Process tetherdrive -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+    if ($running) {
+        Write-Host 'Closing the running copy. Its drives go away until the new one starts.'
+        Add-Type -Namespace Tetherdrive -Name Window -MemberDefinition @'
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t);
+[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
+'@
+        $window = [Tetherdrive.Window]::FindWindowW('Tetherdrive', 'Local\Tetherdrive')
+        if ($window -ne [IntPtr]::Zero) { [void][Tetherdrive.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+        foreach ($p in $running) {
+            if (-not $p.WaitForExit(30000)) { throw 'Tetherdrive is still running. Quit it from the tray icon and run this again.' }
+        }
+    }
+}
+
+# WinFsp keeps this for the whole PC. With it, a drive is a real disk to every
+# program, also one run as administrator. Changing it needs permission once.
+$winfsp = 'HKLM\SOFTWARE\WOW6432Node\WinFsp'
+
+function Get-WinFsp { Get-ItemProperty "Registry::$($winfsp -replace '^HKLM', 'HKEY_LOCAL_MACHINE')" -ErrorAction SilentlyContinue }
+
+function Invoke-AsAdmin($command) {
+    try { Start-Process cmd.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList "/c $command" }
+    catch { Write-Warning 'permission was not given' }
+}
+
+function Enable-WholeDisks {
+    if ((Get-WinFsp).MountUseMountmgrFromFSD -eq 1) { return }
+    Write-Host 'Letting the drives show to every program (Windows will ask for permission)'
+    # The second value records that this script set the first, for -Uninstall.
+    Invoke-AsAdmin "reg add $winfsp /v MountUseMountmgrFromFSD /t REG_DWORD /d 1 /f /reg:64 && reg add $winfsp /v SetByTetherdrive /t REG_DWORD /d 1 /f /reg:64"
+}
+
+function Uninstall-Tetherdrive {
+    $exe = Join-Path $Dir 'tetherdrive.exe'
+    Stop-Tetherdrive $exe
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $auto = (Get-ItemProperty $key -ErrorAction SilentlyContinue).Tetherdrive
+    if ($auto -and $auto.Trim('"') -eq $exe) { Remove-ItemProperty $key -Name Tetherdrive }
+    Remove-Item $exe -Force -ErrorAction SilentlyContinue
+    if ((Test-Path $Dir) -and -not (Get-ChildItem $Dir -Force)) { Remove-Item $Dir }
+    if ((Get-WinFsp).SetByTetherdrive -eq 1) {
+        Write-Host 'Taking back the WinFsp setting (Windows will ask for permission)'
+        Invoke-AsAdmin "reg delete $winfsp /v MountUseMountmgrFromFSD /f /reg:64 && reg delete $winfsp /v SetByTetherdrive /f /reg:64"
+    }
+    Write-Host "Tetherdrive is removed. Your settings are still in $env:APPDATA\Tetherdrive"
+}
 
 # A script run through iex must not call exit: that would close the window.
 function Install-Tetherdrive {
@@ -30,6 +85,8 @@ function Install-Tetherdrive {
             if ($LASTEXITCODE -ne 0) { throw "winget could not install $($p[0])" }
         }
     }
+
+    Enable-WholeDisks
 
     if ($FromSource) {
         if (-not (Get-Command go -ErrorAction SilentlyContinue)) { throw 'Go is not installed: winget install GoLang.Go' }
@@ -58,19 +115,7 @@ function Install-Tetherdrive {
         }
     }
 
-    $running = Get-Process tetherdrive -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
-    if ($running) {
-        Write-Host 'Closing the running copy. Its drives go away until the new one starts.'
-        Add-Type -Namespace Tetherdrive -Name Window -MemberDefinition @'
-[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t);
-[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l);
-'@
-        $window = [Tetherdrive.Window]::FindWindowW('Tetherdrive', 'Local\Tetherdrive')
-        if ($window -ne [IntPtr]::Zero) { [void][Tetherdrive.Window]::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
-        foreach ($p in $running) {
-            if (-not $p.WaitForExit(30000)) { throw 'Tetherdrive is still running. Quit it from the tray icon and run this again.' }
-        }
-    }
+    Stop-Tetherdrive $exe
     for ($try = 1; ; $try++) {
         try { Move-Item $new $exe -Force; break }
         catch { if ($try -ge 5) { throw "could not replace $exe. Close every program that runs it (an AI agent may run 'tetherdrive mcp') and try again." }; Start-Sleep 2 }
@@ -93,4 +138,4 @@ function Install-Tetherdrive {
     Write-Host "Tetherdrive is in $exe"
 }
 
-Install-Tetherdrive
+if ($Uninstall) { Uninstall-Tetherdrive } else { Install-Tetherdrive }

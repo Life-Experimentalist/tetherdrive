@@ -426,6 +426,19 @@ func mountArgs(m Machine, host, knownHosts string) []string {
 	return append(args, "-f")
 }
 
+// wholeDisks says whether WinFsp lets this program register a drive with the
+// Windows Mount Manager. Such a drive is there for every program, also one run as
+// administrator, which does not see the other kind. The installer turns it on.
+func wholeDisks() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\WinFsp`, registry.QUERY_VALUE|registry.WOW64_32KEY)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	on, _, err := k.GetIntegerValue("MountUseMountmgrFromFSD")
+	return err == nil && on == 1
+}
+
 // sshPath writes a Windows path the way ssh reads it in an option.
 func sshPath(p string) string {
 	p = filepath.ToSlash(p)
@@ -514,7 +527,11 @@ func (d *drive) mountOnce(host string, most time.Duration) error {
 	if err != nil {
 		return err
 	}
-	c := exec.Command(d.sshfs, mountArgs(d.m, host, filepath.Join(home, ".ssh", "known_hosts"))...)
+	args := mountArgs(d.m, host, filepath.Join(home, ".ssh", "known_hosts"))
+	if wholeDisks() {
+		args[2] = `\\.\` + args[2]
+	}
+	c := exec.Command(d.sshfs, args...)
 	hideWindow(c)
 	out := &said{name: d.m.Name}
 	c.Stderr = out

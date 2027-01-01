@@ -37,6 +37,23 @@ From a clone:
 go build -trimpath -ldflags "-H windowsgui -s -w" -o tetherdrive.exe .
 ```
 
+### Real disks
+
+The installer asks for permission once to set `MountUseMountmgrFromFSD` for
+WinFsp. With it, the drives are registered with Windows as real disks, so disk
+tools and programs run as administrator see them too. Without it they are only
+there for your ordinary programs. Other accounts on the PC can see real disks,
+and antivirus or search indexing may read them over the network.
+
+### Uninstall
+
+```powershell
+& ([scriptblock]::Create((irm https://tetherdrive.vkrishna04.me/install.ps1))) -Uninstall
+```
+
+This removes the program, Start with Windows and, if the installer set it, the
+WinFsp setting. Your settings file stays.
+
 ### A skill for AI agents
 
 From version 0.6.0, `tetherdrive skill` writes [a skill](skills/tetherdrive/SKILL.md) that tells an agent how to work with the drives, into `.claude\skills` and `.agents\skills` in your user folder. It carries the version of the program, and Tetherdrive rewrites it at every start, so an update brings the skill with it.
