@@ -405,7 +405,7 @@ function frame() {
   files.forEach((f, i) => {
     const u = THREE.MathUtils.clamp(turn - i, 0, 1);
     f.position.copy(routes[via].curve.getPointAt(u));
-    f.position.y = 2.1;
+    f.position.y = 2.4;
     f.material.opacity = shot.files * (1 - split) * Math.min(1, Math.sin(u * Math.PI) * 1.8);
   });
 
