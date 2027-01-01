@@ -145,6 +145,26 @@ You don't have to type those addresses. After a drive connects, Tetherdrive asks
 
 An address that starts with `fe80:` works only on the same network as the machine, so it is tried before `host`. Many machines keep that address when the router gives them a new IP.
 
+## Linux and macOS (first version)
+
+This part has not been run on a real Linux or macOS machine yet. It builds for both, and its logic is tested on Windows with a stand-in for `sshfs`, but nobody has mounted anything with it. Expect rough edges and please report them.
+
+There is no tray icon or panel. One command keeps the machines mounted while it runs:
+
+```sh
+tetherdrive mount
+```
+
+It needs `sshfs` (Debian and Ubuntu: `sudo apt install sshfs`; macOS: macFUSE and sshfs from <https://macfuse.github.io>) and an SSH key that signs in without a password. Every machine in the settings that is not `off` is mounted in a folder of its name under `~/Tetherdrive`, such as `~/Tetherdrive/Home server`. `drive_letter` and `icon` are ignored. The settings file is the same as above, in `~/.config/Tetherdrive/config.json` on Linux and `~/Library/Application Support/Tetherdrive/config.json` on macOS. It is read once at the start, so restart the command after a change. The addresses it learns are kept in `~/.cache/Tetherdrive` (`~/Library/Caches/Tetherdrive` on macOS).
+
+- It picks an address and learns new ones as on Windows. An address on a Wi-Fi or Ethernet network of this machine (an adapter that broadcasts, which a Docker bridge also does) goes before the others, and a VPN adapter does not count as one.
+- A mount whose server says nothing for 15 seconds is taken down, and it is mounted again once the server answers. It does not move to a better address while it is mounted.
+- `read_only` is held by the server (`-R`) and by the mount itself.
+- Ctrl-C or SIGTERM unmounts everything and ends the command. A second one ends it at once.
+- It does not start at login. Use a systemd user service or a launchd agent for that.
+
+`tetherdrive mcp` works the same here as on Windows.
+
 ## Agents (MCP)
 
 This is off until you set `agents.enabled` and list `agents.folders` for a machine. Open project folders, not a whole home folder, since keys and `.env` files in an opened folder can be read too. Then add the program to your agent's MCP settings:
