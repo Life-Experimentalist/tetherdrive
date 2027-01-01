@@ -316,7 +316,7 @@ func (k *keeper) mountOnce(ctx context.Context, host string) error {
 	c.Stderr = out
 	if err := c.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-			return trouble{stProblem, "sshfs, which makes the mounts, is not installed.", "Install it with your package manager, for example: sudo apt install sshfs"}
+			return trouble{stProblem, "sshfs, which makes the mounts, is not installed.", "Install it: on Linux with your package manager, on macOS macFUSE and sshfs."}
 		}
 		return err
 	}

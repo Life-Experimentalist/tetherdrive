@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	backTime = 20 * time.Second // the same, once the server has answered quickly
+	backTime = 20 * time.Second // mountTime again, once the server has answered quickly
 
 	// Explorer waits with a drive that does not answer, so these are short.
 	slow      = 2 * time.Second  // an answer that takes longer makes the drive silent
