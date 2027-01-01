@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -47,19 +50,59 @@ func (e routeErrors) Error() string {
 	return strings.Join(s, "; ")
 }
 
-// hosts gives every address of the machine, the preferred one first. A
-// link-local address only works on the same network, so it is the shortest way
-// there is and goes before host.
+// hosts gives every address of the machine, the preferred one first. An address
+// on the network this PC is plugged into or joined to by Wi-Fi is the shortest
+// way there, and so is a link-local one: those go before the others, which may
+// lead through a VPN.
 func (m Machine) hosts() []string {
 	var near, far []string
+	local := localNetworks()
 	for _, h := range append([]string{m.Host}, m.OtherHosts...) {
-		if ip, err := netip.ParseAddr(h); err == nil && ip.IsLinkLocalUnicast() {
+		ip, err := netip.ParseAddr(h)
+		direct := func(n netip.Prefix) bool { return n.Contains(ip) }
+		if err == nil && (ip.IsLinkLocalUnicast() || slices.ContainsFunc(local, direct)) {
 			near = append(near, h)
 		} else {
 			far = append(far, h)
 		}
 	}
 	return append(near, far...)
+}
+
+// localNetworks gives the networks of the Wi-Fi and Ethernet adapters that are
+// up. A VPN adapter is of another kind, so its network is not among them. A test
+// puts its own in.
+var localNetworks = func() (nets []netip.Prefix) {
+	size := uint32(16 << 10)
+	for range 3 {
+		buf := make([]byte, size)
+		first := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0]))
+		err := windows.GetAdaptersAddresses(windows.AF_UNSPEC, 0, 0, first, &size)
+		if err == windows.ERROR_BUFFER_OVERFLOW {
+			continue
+		}
+		if err != nil {
+			return nil
+		}
+		for a := first; a != nil; a = a.Next {
+			wired := a.IfType == windows.IF_TYPE_ETHERNET_CSMACD || a.IfType == windows.IF_TYPE_IEEE80211
+			if !wired || a.OperStatus != windows.IfOperStatusUp {
+				continue
+			}
+			for u := a.FirstUnicastAddress; u != nil; u = u.Next {
+				ip, ok := netip.AddrFromSlice(u.Address.IP())
+				if !ok || ip.Unmap().IsLinkLocalUnicast() {
+					continue
+				}
+				n, err := ip.Unmap().Prefix(int(u.OnLinkPrefixLength))
+				if err == nil && n.Bits() < n.Addr().BitLen() { // one address alone is no network
+					nets = append(nets, n)
+				}
+			}
+		}
+		return nets
+	}
+	return nil
 }
 
 // keyAlias makes ssh check another address against the key it knows for the

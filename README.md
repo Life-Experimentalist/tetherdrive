@@ -137,7 +137,9 @@ With `other_hosts`, `host` is tried first and the others two seconds later, or a
 
 All the addresses must lead to the same machine, on the same port. The others are checked against the host key known for `host`, so connect through `host` once first. A different machine at one of them, as can happen on somebody else's network, is left out.
 
-An address that starts with `fe80:` works only on the same network as the machine, so it is tried before `host`. With a VPN address as `host` and the machine's `fe80:` address in `other_hosts`, the drive goes straight over the home network when it connects at home, and over the VPN elsewhere. Many machines keep that address when the router gives them a new IP. A drive that is already up over the VPN stays there until that connection stops.
+An address on your own Wi-Fi or Ethernet network, such as `192.168.1.20` while the PC is on `192.168.1.x`, is tried before `host`. So with a VPN address as `host` and the home address in `other_hosts`, the drive goes straight over the home network when it connects at home, and over the VPN elsewhere. A drive that is already up over the VPN stays there until that connection stops.
+
+An address that starts with `fe80:` works only on the same network as the machine, so it is tried before `host`. Many machines keep that address when the router gives them a new IP.
 
 ## Agents (MCP)
 
