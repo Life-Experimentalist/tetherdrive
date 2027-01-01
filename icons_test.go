@@ -76,6 +76,14 @@ func TestKeepIcon(t *testing.T) {
 	if _, err := keepIcon(dir, from); err == nil {
 		t.Fatal("kept a file that is no icon")
 	}
+	// Many entries over one picture.
+	twice := []byte{0, 0, 1, 0, 2, 0}
+	for range 2 {
+		twice = append(twice, 1, 1, 0, 0, 1, 0, 32, 0, 48, 0, 0, 0, 38, 0, 0, 0)
+	}
+	if iconImages(append(twice, img...)) != nil {
+		t.Fatal("took pictures that lie over each other")
+	}
 	if validIcon("cat") || validIcon("mine.ico") {
 		t.Fatal("took a name that is no icon")
 	}

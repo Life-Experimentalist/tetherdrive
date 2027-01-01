@@ -94,19 +94,24 @@ func readIcon(file string) ([]byte, error) {
 }
 
 // iconImages gives the pictures inside an .ico file, as parts of b. It gives
-// none if b is not one.
+// none if b is not one, or if its pictures are many or lie over each other, which
+// would make the grey copy far larger than the file.
 func iconImages(b []byte) (out [][]byte) {
 	le := binary.LittleEndian
 	if len(b) < 6 || le.Uint16(b) != 0 || le.Uint16(b[2:]) != 1 {
 		return nil
 	}
-	for i := range int(le.Uint16(b[4:])) {
+	n, all := int(le.Uint16(b[4:])), uint64(0)
+	if n > 64 {
+		return nil
+	}
+	for i := range n {
 		e := 6 + 16*i
 		if e+16 > len(b) {
 			return nil
 		}
 		size, at := uint64(le.Uint32(b[e+8:])), uint64(le.Uint32(b[e+12:]))
-		if size < 40 || at+size > uint64(len(b)) {
+		if all += size; size < 40 || at+size > uint64(len(b)) || all > uint64(len(b)) {
 			return nil
 		}
 		out = append(out, b[at:at+size])
