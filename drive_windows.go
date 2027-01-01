@@ -20,34 +20,14 @@ import (
 )
 
 const (
-	stConnecting = iota // the first try since the person or Windows asked for it
-	stConnected
-	stSilent  // mounted, but the server says nothing just now
-	stAway    // the server can't be reached, which mends itself
-	stProblem // it can't work until somebody changes something
-
-	firstWait = 10 * time.Second
-	awayWait  = 30 * time.Second
-	longWait  = 5 * time.Minute
-
-	mountTime = 3 * time.Minute
-	backTime  = 20 * time.Second // the same, once the server has answered quickly
+	backTime = 20 * time.Second // the same, once the server has answered quickly
 
 	// Explorer waits with a drive that does not answer, so these are short.
-	lookEvery = 3 * time.Second
 	slow      = 2 * time.Second  // an answer that takes longer makes the drive silent
 	elsewhere = 4 * time.Second  // from here another address may take over
 	silence   = 6 * time.Second  // after this a silent drive is taken down
 	patience  = 30 * time.Second // the same, when its server still greets new callers
 )
-
-// trouble says what is wrong and what to do about it, each in one sentence.
-type trouble struct {
-	state     int
-	what, fix string
-}
-
-func (t trouble) Error() string { return t.what }
 
 // drive keeps one machine mounted. The fields under mu are shared with the menu.
 type drive struct {
@@ -275,23 +255,7 @@ func (d *drive) run() {
 	}
 }
 
-// hostsToTry leaves out the addresses where another machine answered lately, and
-// puts those that just failed last.
-func (d *drive) hostsToTry() (good []string) {
-	var bad []string
-	for _, h := range d.m.hosts() {
-		if at, ok := d.strange[h]; ok && time.Since(at) < longWait {
-			continue
-		}
-		delete(d.strange, h)
-		if d.failed[h] {
-			bad = append(bad, h)
-		} else {
-			good = append(good, h)
-		}
-	}
-	return append(good, bad...)
-}
+func (d *drive) hostsToTry() []string { return tryOrder(d.m, d.failed, d.strange) }
 
 // noAnswer puts a failed look at the server into words.
 func noAnswer(m Machine, err error, strange map[string]time.Time) trouble {
@@ -326,31 +290,6 @@ func noAnswer(m Machine, err error, strange map[string]time.Time) trouble {
 		return trouble{stAway, m.Name + " is on, but its SSH server is not running.", "Start SSH there. Tetherdrive keeps trying."}
 	}
 	return trouble{stAway, m.Name + " doesn't answer.", fix}
-}
-
-// strangeHost means that a further address belongs to another machine, or that
-// this one's key is not known yet from its first address.
-var strangeHost = trouble{state: stProblem, what: "another machine answered"}
-
-// mountFailed puts what sshfs and ssh printed into words. The log has it all.
-func mountFailed(m Machine, host, out string) trouble {
-	has := func(s string) bool { return strings.Contains(out, s) }
-	switch {
-	case host != m.Host && (has("IDENTIFICATION HAS CHANGED") || has("Host key verification failed")):
-		return strangeHost
-	case has("IDENTIFICATION HAS CHANGED"), has("Host key verification failed"):
-		return trouble{
-			stProblem, m.Name + " doesn't look like the same computer as before, so nothing was sent to it.",
-			"If you reinstalled it, run this once: ssh-keygen -R " + m.Host,
-		}
-	case has("Permission denied (") && has("no such identity"):
-		return trouble{stProblem, "The key file for " + m.Name + " is not on this PC.", "Correct the key file in the settings of " + m.Name + "."}
-	case has("Permission denied ("):
-		return trouble{stProblem, m.Name + " refused the sign-in as " + m.User + ".", "Check the user and the key file in the settings of " + m.Name + "."}
-	case has(m.Folder + ": No such file or directory"), has(m.Folder + ": Permission denied"), has(m.Folder + ": Not a directory"):
-		return trouble{stProblem, "The folder " + m.Folder + " can't be opened on " + m.Name + ".", "Correct the folder in the settings of " + m.Name + "."}
-	}
-	return trouble{stAway, "The connection to " + m.Name + " broke off before the drive was ready.", "Tetherdrive keeps trying."}
 }
 
 // letterTaken looks at the letters in use and at the network drives Windows
@@ -410,22 +349,6 @@ func (d *drive) nearer(via route) route {
 		}
 	}
 	return via
-}
-
-// keepLearning asks the machine for its addresses when the drive connects and
-// now and then after, so that one that changes or a VPN added later is known
-// before it is needed.
-func (d *drive) keepLearning(done chan struct{}, host string) {
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), dialTime)
-		learn(ctx, d.m, host)
-		cancel()
-		select {
-		case <-done:
-			return
-		case <-time.After(learnEvery):
-		}
-	}
 }
 
 // mounted never waits longer than limit, since a stalled mount can hang a plain
@@ -488,36 +411,6 @@ func wholeDisks() bool {
 // alone. The machine's own options come later and win.
 func wholeDisk(args []string) []string {
 	return slices.Concat(args[:2], []string{`\\.\` + args[2], "-o", "umask=077,uid=-1,gid=-1"}, args[3:])
-}
-
-// sshPath writes a Windows path the way ssh reads it in an option.
-func sshPath(p string) string {
-	p = filepath.ToSlash(p)
-	if strings.Contains(p, " ") {
-		p = `"` + p + `"`
-	}
-	return p
-}
-
-// said keeps what the mount program printed, for the log and for mountFailed.
-type said struct {
-	name string
-	mu   sync.Mutex
-	all  string
-}
-
-func (s *said) Write(b []byte) (int, error) {
-	for _, t := range strings.Split(string(b), "\n") {
-		if t = strings.TrimSpace(t); t != "" && t != "The service sshfs has been started." {
-			logf("%s: %s", s.name, t)
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.all) < 10_000 {
-		s.all += string(b)
-	}
-	return len(b), nil
 }
 
 func hideWindow(c *exec.Cmd) {
@@ -653,7 +546,7 @@ func (d *drive) watch(done chan struct{}, most time.Duration) (up bool) {
 	d.mu.Unlock()
 	refreshExplorer(d.m.DriveLetter, d.m.Name, d.icon(false))
 	d.set(trouble{state: stConnected})
-	go d.keepLearning(done, via.host)
+	go d.m.keepLearning(done, via.host)
 	for {
 		select {
 		case <-done:

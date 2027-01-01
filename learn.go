@@ -148,3 +148,19 @@ func learn(ctx context.Context, m Machine, host string) (hosts []string) {
 	}
 	return hosts
 }
+
+// keepLearning asks the machine for its addresses when the drive connects and
+// now and then after, so that one that changes or a VPN added later is known
+// before it is needed.
+func (m Machine) keepLearning(done <-chan struct{}, host string) {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), dialTime)
+		learn(ctx, m, host)
+		cancel()
+		select {
+		case <-done:
+			return
+		case <-time.After(learnEvery):
+		}
+	}
+}

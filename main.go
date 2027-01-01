@@ -17,6 +17,7 @@ import (
 var version = "0.5.0"
 
 const usage = `tetherdrive          show the tray icon and connect the drives
+tetherdrive mount    Linux and macOS: mount the machines in ~/Tetherdrive and keep them mounted
 tetherdrive mcp      serve the folders opened to agents, over MCP on stdin and stdout
 tetherdrive on NAME  turn a machine on, off NAME turns it off
 tetherdrive skill    write the instructions for AI agents, kept at this version
@@ -85,6 +86,8 @@ func main() {
 		err = runTray()
 	case os.Args[1] == "mcp":
 		err = serveMCP()
+	case os.Args[1] == "mount":
+		err = runMounts()
 	case (os.Args[1] == "on" || os.Args[1] == "off") && len(os.Args) == 3:
 		var config string
 		if config, _, err = paths(); err == nil {

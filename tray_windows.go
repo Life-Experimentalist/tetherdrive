@@ -867,6 +867,11 @@ func (t *tray) wndProc(h, m, w, l uintptr) uintptr {
 	return r
 }
 
+// runMounts is for Linux and macOS, where there is no tray icon.
+func runMounts() error {
+	return fmt.Errorf("\"mount\" is for Linux and macOS; here the tray icon makes the drives")
+}
+
 func runTray() error {
 	runtime.LockOSThread()
 	if pSetDpiAwareness.Find() == nil { // sharp on screens that enlarge things

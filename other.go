@@ -4,20 +4,23 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
-	"net/netip"
+	"os"
 	"os/exec"
+	"time"
 )
 
 func hideWindow(*exec.Cmd) {}
 
 func runTray() error {
-	return errors.New("the tray icon and drives need Windows; \"tetherdrive mcp\" works here")
+	return errors.New("there is no tray icon here; \"tetherdrive mount\" mounts the folders and \"tetherdrive mcp\" serves agents")
 }
 
 func servePlaceholder(string, string, io.Reader, io.Writer) error {
 	return errors.New("drives need Windows")
 }
 
-// Only Windows tells which of its networks are its own, so no address goes first.
-var localNetworks = func() []netip.Prefix { return nil }
+func logf(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "%s %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+}
