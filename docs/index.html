@@ -130,6 +130,11 @@ dd{color:var(--mist)}
 .shots img:last-child{width:46%}
 
 .install{min-height:0;display:block}
+.expect dl{grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:26px 36px}
+.table{overflow-x:auto;margin-top:24px}
+table{border-collapse:collapse;width:100%;min-width:34rem;font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:11px 14px 11px 0;border-top:1px solid var(--line)}
+td{color:var(--mist)}
 .install .wrap{width:min(47rem,100% - 40px)}
 .install ol{margin:30px 0 0 1.3em;display:grid;gap:28px;max-width:46rem}
 .install li::marker{font-weight:900;color:var(--mark)}
@@ -265,7 +270,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
       <p class="soft">Any machine that runs an SSH server with SFTP works, and nothing from Tetherdrive goes on it. Pick one to see it in the picture.</p>
       <ul class="kinds">
         <li><button type="button" data-machine="server"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="server"></svg><span><b>Home server</b><em class="badge">Tried</em><span class="soft">Any Linux box running sshd. Linux servers are what it has been used with.</span></span></button></li>
-        <li><button type="button" data-machine="pi"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="pi"></svg><span><b>Raspberry Pi</b><em class="badge">Partly tried</em><span class="soft">Turn SSH on and it is a small Linux machine. An Ubuntu arm64 board has been tried, Raspberry Pi OS itself has not.</span></span></button></li>
+        <li><button type="button" data-machine="pi"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="pi"></svg><span><b>Raspberry Pi</b><em class="badge">Partly tried</em><span class="soft">Turn SSH on and it is a small Linux machine. A Debian arm64 board has been tried, Raspberry Pi OS itself has not.</span></span></button></li>
         <li><button type="button" data-machine="nas"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="nas"></svg><span><b>NAS</b><em class="badge">Not tried</em><span class="soft">Turn SSH on in its settings. Some NAS systems restrict SFTP or bring their own, so check yours.</span></span></button></li>
         <li><button type="button" data-machine="laptop"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="laptop"></svg><span><b>Laptop or desktop</b><em class="badge">Partly tried</em><span class="soft">Linux is the same as a server. On a Mac, switch on Remote Login. On Windows, add the OpenSSH Server feature. Neither of those has been tried as the other machine.</span></span></button></li>
         <li><button type="button" data-machine="phone"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="phone"></svg><span><b>Android phone</b><em class="badge">Not tried</em><span class="soft">Install the Termux app, add openssh and start sshd. It listens on port 8022. An iPhone cannot run an SSH server, so it is not supported.</span></span></button></li>
@@ -293,6 +298,36 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
   </div>
 </section>
 
+<section class="install expect" id="limits" data-shot="far">
+  <div class="wrap">
+    <h2>What to expect</h2>
+    <dl>
+      <div><dt>A 4 GB file</dt><dd>It is not downloaded to a temporary folder first. A program reads and writes it piece by piece over the network, and what it does not read is not transferred. Your network sets the speed. In one test, 256 MB went up at about 9 MB/s and came down at about 11 MB/s, which would put 4 GB at around seven minutes.</dd></div>
+      <div><dt>When the connection drops</dt><dd>A copy that is running fails, and there is no resume: copy the file again and check the leftover partial one. There is no offline copy either. Keep what you must have on a train on the PC.</dd></div>
+      <div><dt>Programs that watch folders</dt><dd>SSHFS does not pass on change notices, so a change made on the other machine may show only after a refresh. Databases and virtual machine disks are better kept on a local disk.</dd></div>
+      <div><dt>Encryption</dt><dd>Everything goes through SSH, encrypted between your PC and the machine, with key sign in and no stored passwords. The other machine's host key is remembered on first use and checked after that. Files on the disks are not encrypted by Tetherdrive.</dd></div>
+      <div><dt>More than one VPN</dt><dd>Every address that signs in over a network or VPN this PC has is kept. The local network is tried first, then the rest.</dd></div>
+      <div><dt>What it is built on</dt><dd><a href="https://github.com/winfsp/winfsp">WinFsp</a> provides the Windows file system and <a href="https://github.com/winfsp/sshfs-win">SSHFS-Win</a> carries it over SSH. Tetherdrive is the part that looks after the drives.</dd></div>
+    </dl>
+  </div>
+</section>
+<section class="install" id="others" data-shot="far">
+  <div class="wrap">
+    <h2>Other ways to do it</h2>
+    <p class="soft">Several good tools exist. What Tetherdrive adds is the looking after: choosing an address, noticing a dead drive before Explorer hangs, and folder limits for AI agents.</p>
+    <div class="table">
+      <table>
+        <tr><th>Tool</th><th>Cost</th><th>Worth knowing</th></tr>
+        <tr><th><a href="https://github.com/winfsp/sshfs-win">SSHFS-Win</a> on its own</th><td>Free</td><td>You map each drive yourself as a network path.</td></tr>
+        <tr><th><a href="https://rclone.org/commands/rclone_mount/">rclone mount</a></th><td>Free</td><td>Many kinds of storage and a file cache. Set up and started from the command line.</td></tr>
+        <tr><th><a href="https://www.raidrive.com/pricing">RaiDrive</a></th><td>Free with ads, paid plans</td><td>Closed source, with many cloud services besides SFTP.</td></tr>
+        <tr><th><a href="https://mountainduck.io/">Mountain Duck</a></th><td>Paid</td><td>Offline sync, which Tetherdrive does not have.</td></tr>
+        <tr><th><a href="https://tailscale.com/docs/features/taildrive">Tailscale Taildrive</a></th><td>Part of Tailscale, alpha</td><td>Uses WebDAV and needs Tailscale on both machines.</td></tr>
+      </table>
+    </div>
+    <p class="soft fine">Checked in January 2027. Prices and features change, so follow the links.</p>
+  </div>
+</section>
 <section class="install" id="install" data-shot="far">
   <div class="wrap">
     <h2>Install</h2>
@@ -349,7 +384,7 @@ whoami</pre>
   const machines = window.MACHINES = [
     {id: 'server', name: 'Home server', noun: 'server', letter: 'S', on: 'the server', note: 'Tried: Linux servers.',
       glyph: 'M4 4h16v6H4z M4 14h16v6H4z M7.500 7h.01 M7.500 17h.01'},
-    {id: 'pi', name: 'Raspberry Pi', noun: 'Raspberry Pi', letter: 'R', on: 'the Pi', note: 'Partly tried: an Ubuntu arm64 board, not Raspberry Pi OS itself.',
+    {id: 'pi', name: 'Raspberry Pi', noun: 'Raspberry Pi', letter: 'R', on: 'the Pi', note: 'Partly tried: a Debian arm64 board, not Raspberry Pi OS itself.',
       glyph: 'M3 7h18v10H3z M7 10h4v4H7z M14 10h4 M14 14h4 M6 4v3 M9 4v3 M12 4v3'},
     {id: 'nas', name: 'NAS', noun: 'NAS', letter: 'N', on: 'the NAS', note: 'Not tried. SSH must be on, and some NAS systems limit SFTP.',
       glyph: 'M4 4h16v16H4z M7.500 8v8 M10.500 8v8 M13.500 8v8 M16.500 8v8'},
