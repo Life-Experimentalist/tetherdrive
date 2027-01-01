@@ -436,7 +436,7 @@ const shotList = {
   paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1, x: -.21, y: 0},
   routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0, x: -.21, y: 0},
   away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0, x: -.21, y: 0},
-  machines: {yaw: -.12, pitch: .5, reach: .92, look: [0, .4, .45], dim: 1, files: 0, x: -.21, y: 0},
+  machines: {yaw: -.12, pitch: .5, reach: 1.04, look: [0, .4, .45], dim: 1, files: 0, x: -.21, y: 0},
   far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: 0,   files: 0, x: -.21, y: 0}
 };
 const sections = [...document.querySelectorAll('[data-shot]')];
