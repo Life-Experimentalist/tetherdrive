@@ -20,6 +20,7 @@ scene.add(sun);
 
 // ---- drawing on canvases, for textures ----
 
+const light = () => document.documentElement.dataset.theme === 'light';
 const font = (weight, size) => `${weight} ${size}px Archivo, "Segoe UI", sans-serif`;
 const redraws = [];
 function surface(w, h, draw) {
@@ -67,10 +68,12 @@ function stars(count, size, near, far) {
 const farStars = stars(2000, .9, 80, 220), nearStars = stars(260, .3, 30, 70);
 scene.add(farStars, nearStars);
 
+const clouds = [], plates = [], labels = [];
 for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x14587a, .45], [-30, -20, -60, 70, 0x0f6a63, .22]]) {
   const cloud = sprite(c, s, o);
   cloud.position.set(x, y, z);
   scene.add(cloud);
+  clouds.push(cloud);
 }
 
 // ---- building blocks ----
@@ -97,19 +100,21 @@ function plate(x, w, d) {
   const shape = outline(w, d, .22);
   const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 8), new THREE.MeshBasicMaterial({color: 0x13283a, transparent: true, opacity: .55, depthWrite: false}));
   const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(shape.getPoints(8)), new THREE.LineBasicMaterial({color: MIST, transparent: true, opacity: .4}));
+  plates.push([fill.material, edge.material]);
   for (const part of [fill, edge]) { part.rotation.x = -Math.PI / 2; part.position.x = x; scene.add(part); }
 }
 // A name that always faces the reader.
-function label(text, height = .36, colour = '#ffffff') {
+function label(text, height = .36, mark = false) {
   const art = surface(640, 96, g => {
     g.font = font(700, 48); g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = '#080d14'; g.shadowBlur = 14;
-    g.fillStyle = colour; g.fillText(text, 320, 50); g.fillText(text, 320, 50);
+    g.shadowColor = light() ? '#eef3f8' : '#080d14'; g.shadowBlur = 14;
+    g.fillStyle = mark ? (light() ? '#8a6100' : '#ffd400') : (light() ? '#0c1621' : '#ffffff'); g.fillText(text, 320, 50); g.fillText(text, 320, 50);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
   s.scale.set(height * 640 / 96, height, 1);
   s.renderOrder = 2;
   scene.add(s);
+  labels.push(art);
   return s;
 }
 
@@ -331,6 +336,19 @@ function resize() {
   scrolled();
 }
 
+// ---- the theme ----
+
+// Light from above has no stars or glow, and needs darker lines to be seen.
+function paintTheme() {
+  const day = light();
+  farStars.visible = nearStars.visible = !day;
+  for (const c of clouds) c.visible = !day;
+  for (const [fill, edge] of plates) { fill.color.set(day ? 0xc4d5e4 : 0x13283a); edge.color.set(day ? 0x425668 : MIST); }
+  for (const r of Object.values(routes)) { r.line.material.color.set(day ? 0x425668 : MIST); r.material.color.set(day ? 0xe0a400 : YELLOW); }
+  for (const art of labels) art.paint();
+}
+addEventListener('theme', () => { paintTheme(); playing ? frame() : draw(); });
+
 // ---- the drive's state ----
 
 let split = 0;
@@ -350,7 +368,7 @@ addEventListener('drive', e => {
 
 // ---- drawing ----
 
-const cross = label('✕', .55, '#ffd400');
+const cross = label('✕', .55, true);
 const pointer = new THREE.Vector2(), tilt = new THREE.Vector2();
 let time = 0, last = 0, playing = false, snap = true;
 
@@ -429,6 +447,7 @@ addEventListener('scroll', () => { scrolled(); draw(); }, {passive: true});
 addEventListener('pointermove', e => { if (playing) pointer.set(e.clientX / innerWidth - .5, e.clientY / innerHeight - .5); });
 button.onclick = () => play(!playing);
 
+paintTheme();
 apply();
 resize();
 time = 2;

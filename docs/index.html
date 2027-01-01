@@ -14,20 +14,33 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..900&display=swap">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js"},"integrity":{"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js":"sha384-wyxAlyAVVsyc7KN24a4+m1tMTC2BwrjQyLgLStDaUBDmwK+gWUMULWHSS0NRoZKv","https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.core.js":"sha384-r1q8Si7xFBrvMv3Q4yjQkKhkYZ2lp+wn/bPPzNZTsc8DY4uPJmm2vheuz1Yn+8m8"}}</script>
+<script>
+// Before anything is drawn, so a light page never flashes dark.
+document.documentElement.dataset.theme = (() => { try { return localStorage.theme; } catch {} })()
+  || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+</script>
 <style>
-:root{--space:#080d14;--white:#fff;--mist:#b6c6d6;--yellow:#ffd400;--glass:#101c29d9}
+:root{--space:#080d14;--white:#fff;--mist:#b6c6d6;--yellow:#ffd400;--glass:#101c29d9;--ink:#080d14;--mark:#ffd400;--line:#ffffff38;--edge:#ffffff70;--glow:#0f3a52;--thumb:#3f6688;color-scheme:dark}
+:root[data-theme=light]{--space:#eef3f8;--white:#0c1621;--mist:#425668;--glass:#ffffffd9;--mark:#8a6100;--line:#0c162126;--edge:#0c162170;--glow:#c3e4f6;--thumb:#7d9bb5;color-scheme:light}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:var(--space)}
+::-webkit-scrollbar-thumb{background:var(--thumb);border:3px solid var(--space);border-radius:8px}
+::-webkit-scrollbar-thumb:hover{border-width:2px}
+@supports not selector(::-webkit-scrollbar){html{scrollbar-color:var(--thumb) var(--space);scrollbar-width:thin}}
+/* A new theme grows as a circle from its button, over a still picture of the old one. */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;background:var(--space)}
 body{color:var(--white);font:400 1.0625rem/1.6 Archivo,"Segoe UI",system-ui,sans-serif;overflow-x:hidden}
 a{color:inherit;text-underline-offset:.22em}
 header nav a{text-decoration:none;color:var(--mist)}
 header nav a:hover{color:var(--white);text-decoration:underline}
-:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
+:focus-visible{outline:3px solid var(--mark);outline-offset:3px}
 code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace}
 button{font:inherit;cursor:pointer;border:0}
 [hidden]{display:none!important}
 
-#sky{position:fixed;inset:0;z-index:-1;background:radial-gradient(80% 60% at 70% 40%,#0f3a52,transparent 70%),var(--space)}
+#sky{position:fixed;inset:0;z-index:-1;background:radial-gradient(80% 60% at 70% 40%,var(--glow),transparent 70%),var(--space)}
 #sky canvas{display:block;width:100%;height:100%;transition:opacity .5s}
 
 .wrap{width:min(1180px,100% - 40px);margin-inline:auto}
@@ -41,13 +54,18 @@ p{max-width:56ch}
 header{position:absolute;inset:0 0 auto;z-index:2}
 header .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0}
 header b{font-weight:750;font-size:1.2rem}
-header nav{display:flex;gap:24px}
+header nav{display:flex;align-items:center;gap:24px}
+#theme{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--glass);color:var(--white);border:1px solid var(--line)}
+#theme:hover{border-color:var(--white)}
+#theme svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#theme .moon,[data-theme=light] #theme .sun{display:none}
+[data-theme=light] #theme .moon{display:block}
 
 section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-items:center;padding:96px 0}
 .copy{width:min(31rem,100%)}
 .lead{color:var(--mist);font-size:1.2rem;margin:22px 0 30px;max-width:42ch}
 
-.cmd{display:flex;align-items:stretch;background:var(--glass);border:1px solid #ffffff30;border-radius:10px;overflow:hidden}
+.cmd{display:flex;align-items:stretch;background:var(--glass);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 /* The first screen: words centred on top, the picture under them, its controls at the foot. */
 .hero{align-items:stretch;padding:92px 0 22px}
 .hero .wrap,.hero .copy{display:flex;flex-direction:column;align-items:center;text-align:center}
@@ -60,25 +78,25 @@ section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-
 .hero .console .state{display:inline-flex}
 .hero .acts{margin-top:0}
 .cmd code{flex:1;min-width:0;padding:16px 14px;font-size:.76rem;overflow-wrap:anywhere}
-.cmd button{background:var(--yellow);color:var(--space);font-weight:800;padding:0 18px;flex:none}
+.cmd button{background:var(--yellow);color:var(--ink);font-weight:800;padding:0 18px;flex:none}
 .under{margin-top:14px;font-size:.95rem}
 
 /* The live readout of the drive in the picture, and the things you can do to it. */
-.console{margin-top:34px;padding-top:20px;border-top:1px solid #ffffff30}
+.console{margin-top:34px;padding-top:20px;border-top:1px solid var(--line)}
 .console .name{display:block;font-weight:800;font-size:1.15rem}
 .console .state{display:flex;align-items:center;gap:10px;color:var(--mist)}
 .state::before{content:"";flex:none;width:11px;height:11px;border-radius:50%;background:#3dd68c;box-shadow:0 0 12px #3dd68c}
 [data-link=wait] .state::before,[data-link=back] .state::before,[data-link=gone] .state::before{background:var(--yellow);box-shadow:0 0 12px var(--yellow)}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
-.acts button{background:var(--glass);color:var(--white);border:1px solid #ffffff70;border-radius:8px;padding:9px 16px;font-weight:700}
+.acts button{background:var(--glass);color:var(--white);border:1px solid var(--edge);border-radius:8px;padding:9px 16px;font-weight:700}
 .acts button:hover{border-color:var(--white)}
 .acts button:disabled{opacity:.4;cursor:default}
-[data-link=gone] .acts [data-act=cable],[data-link=wait] .acts [data-act=cable]{background:var(--yellow);border-color:var(--yellow);color:var(--space)}
+[data-link=gone] .acts [data-act=cable],[data-link=wait] .acts [data-act=cable]{background:var(--yellow);border-color:var(--yellow);color:var(--ink)}
 
 .paths ul{list-style:none;margin-top:32px}
-.paths li{padding:15px 0;border-top:1px solid #ffffff40}
+.paths li{padding:15px 0;border-top:1px solid var(--line)}
 .paths li code{display:block;font-size:clamp(1rem,1.8vw,1.3rem);overflow-wrap:anywhere}
-.paths li code em{font-style:normal;color:var(--space);background:var(--yellow);padding:0 .14em;border-radius:3px}
+.paths li code em{font-style:normal;color:var(--ink);background:var(--yellow);padding:0 .14em;border-radius:3px}
 
 dl{margin-top:28px;display:grid;gap:22px}
 dt{font-weight:800}
@@ -86,21 +104,21 @@ dd{color:var(--mist)}
 
 .program .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px;align-items:center}
 .shots{perspective:1600px;display:flex;justify-content:center;align-items:center}
-.shots img{display:block;height:auto;border-radius:14px;border:1px solid #ffffff38;box-shadow:0 40px 80px #0008;transform:rotateY(var(--ry,-16deg)) rotateX(var(--rx,4deg));transition:transform .25s ease-out}
+.shots img{display:block;height:auto;border-radius:14px;border:1px solid var(--line);box-shadow:0 40px 80px #0008;transform:rotateY(var(--ry,-16deg)) rotateX(var(--rx,4deg));transition:transform .25s ease-out}
 .shots img:first-child{width:52%;margin-right:-4%;z-index:1}
 .shots img:last-child{width:46%}
 
 .install{min-height:0;display:block}
 .install .wrap{width:min(47rem,100% - 40px)}
 .install ol{margin:30px 0 0 1.3em;display:grid;gap:28px;max-width:46rem}
-.install li::marker{font-weight:900;color:var(--yellow)}
-pre{background:var(--glass);border:1px solid #ffffff30;border-radius:10px;padding:14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem;margin:10px 0}
+.install li::marker{font-weight:900;color:var(--mark)}
+pre{background:var(--glass);border:1px solid var(--line);border-radius:10px;padding:14px 18px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.86rem;margin:10px 0}
 
-footer{padding:30px 0 70px;border-top:1px solid #ffffff40;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between}
-#still{position:fixed;right:16px;bottom:16px;z-index:3;background:var(--glass);color:var(--white);border:1px solid #ffffff55;border-radius:8px;padding:7px 14px;font-size:.88rem}
+footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between}
+#still{position:fixed;right:16px;bottom:16px;z-index:3;background:var(--glass);color:var(--white);border:1px solid var(--edge);border-radius:8px;padding:7px 14px;font-size:.88rem}
 
 @media (max-width:900px){
-  header nav a:not(:last-child){display:none}
+  header nav a:not(:last-of-type){display:none}
   section{display:block;min-height:0;padding:72px 0}
   /* On a phone the picture has the top of the first screen to itself. */
   .hero{padding-top:max(46svh,330px)}
@@ -123,6 +141,10 @@ footer{padding:30px 0 70px;border-top:1px solid #ffffff40;display:flex;flex-wrap
       <a href="#away">When a machine is away</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Life-Experimentalist/tetherdrive">GitHub</a>
+      <button type="button" id="theme">
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.500L19 19M19 5l-1.5 1.5M6.500 17.500L5 19"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z"/></svg>
+      </button>
     </nav>
   </div>
 </header>
@@ -279,6 +301,25 @@ footer{padding:30px 0 70px;border-top:1px solid #ffffff40;display:flex;flex-wrap
     setTimeout(() => copy.textContent = 'Copy', 2000);
   };
 
+  const root = document.documentElement, theme = document.getElementById('theme');
+  const named = () => theme.setAttribute('aria-label', root.dataset.theme === 'light' ? 'Switch to dark' : 'Switch to light');
+  named();
+  theme.onclick = () => {
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    const change = () => {
+      root.dataset.theme = next;
+      try { localStorage.theme = next; } catch {}
+      named();
+      dispatchEvent(new Event('theme'));
+    };
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
+    const r = theme.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.startViewTransition(change).ready.then(() => root.animate(
+      {clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`]},
+      {duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)'}));
+  };
+
   const shots = document.getElementById('shots');
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     shots.addEventListener('pointermove', e => {
@@ -291,6 +332,6 @@ footer{padding:30px 0 70px;border-top:1px solid #ffffff40;display:flex;flex-wrap
   }
 })();
 </script>
-<script type="module" src="space.js"></script>
+<script type="module" src="space.js?v=2"></script>
 </body>
 </html>
