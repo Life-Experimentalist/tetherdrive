@@ -40,12 +40,16 @@ function Stop-Tetherdrive($exe) {
 
 # WinFsp keeps this for the whole PC. With it, a drive is a real disk to every
 # program, also one run as administrator. Changing it needs permission once.
-$winfsp = 'HKLM\SOFTWARE\WOW6432Node\WinFsp'
+function Get-WinFsp { Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\WinFsp' -ErrorAction SilentlyContinue }
 
-function Get-WinFsp { Get-ItemProperty "Registry::$($winfsp -replace '^HKLM', 'HKEY_LOCAL_MACHINE')" -ErrorAction SilentlyContinue }
-
-function Invoke-AsAdmin($command) {
-    try { Start-Process cmd.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList "/c $command" }
+# Runs $change on the WinFsp key as administrator. It starts PowerShell by its
+# full path and without a profile, and uses no module, so nothing that a program
+# of this user could have changed runs with those rights.
+function Edit-WinFspAsAdmin($change) {
+    $script = "`$k = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry32').OpenSubKey('SOFTWARE\WinFsp', `$true); $change"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $shell = [Environment]::SystemDirectory + '\WindowsPowerShell\v1.0\powershell.exe'
+    try { Start-Process $shell -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList "-NoProfile -EncodedCommand $encoded" }
     catch { Write-Warning 'permission was not given' }
 }
 
@@ -53,7 +57,7 @@ function Enable-WholeDisks {
     if ((Get-WinFsp).MountUseMountmgrFromFSD -eq 1) { return }
     Write-Host 'Letting the drives show to every program (Windows will ask for permission)'
     # The second value records that this script set the first, for -Uninstall.
-    Invoke-AsAdmin "reg add $winfsp /v MountUseMountmgrFromFSD /t REG_DWORD /d 1 /f /reg:64 && reg add $winfsp /v SetByTetherdrive /t REG_DWORD /d 1 /f /reg:64"
+    Edit-WinFspAsAdmin "`$k.SetValue('MountUseMountmgrFromFSD', 1, 'DWord'); `$k.SetValue('SetByTetherdrive', 1, 'DWord')"
 }
 
 function Uninstall-Tetherdrive {
@@ -66,7 +70,7 @@ function Uninstall-Tetherdrive {
     if ((Test-Path $Dir) -and -not (Get-ChildItem $Dir -Force)) { Remove-Item $Dir }
     if ((Get-WinFsp).SetByTetherdrive -eq 1) {
         Write-Host 'Taking back the WinFsp setting (Windows will ask for permission)'
-        Invoke-AsAdmin "reg delete $winfsp /v MountUseMountmgrFromFSD /f /reg:64 && reg delete $winfsp /v SetByTetherdrive /f /reg:64"
+        Edit-WinFspAsAdmin "`$k.DeleteValue('MountUseMountmgrFromFSD', `$false); `$k.DeleteValue('SetByTetherdrive', `$false)"
     }
     Write-Host "Tetherdrive is removed. Your settings are still in $env:APPDATA\Tetherdrive"
 }

@@ -42,8 +42,9 @@ go build -trimpath -ldflags "-H windowsgui -s -w" -o tetherdrive.exe .
 The installer asks for permission once to set `MountUseMountmgrFromFSD` for
 WinFsp. With it, the drives are registered with Windows as real disks, so disk
 tools and programs run as administrator see them too. Without it they are only
-there for your ordinary programs. Other accounts on the PC can see real disks,
-and antivirus or search indexing may read them over the network.
+there for your ordinary programs. Other accounts on the PC can see that a real
+disk is there, but only you can list or read its files. Your own antivirus or
+search indexing may read them over the network.
 
 ### Uninstall
 

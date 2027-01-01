@@ -439,6 +439,13 @@ func wholeDisks() bool {
 	return err == nil && on == 1
 }
 
+// wholeDisk turns the arguments into those for a Mount Manager drive. Other
+// accounts of the PC see such a drive too, so the files are given to this user
+// alone. The machine's own options come later and win.
+func wholeDisk(args []string) []string {
+	return slices.Concat(args[:2], []string{`\\.\` + args[2], "-o", "umask=077,uid=-1,gid=-1"}, args[3:])
+}
+
 // sshPath writes a Windows path the way ssh reads it in an option.
 func sshPath(p string) string {
 	p = filepath.ToSlash(p)
@@ -529,7 +536,7 @@ func (d *drive) mountOnce(host string, most time.Duration) error {
 	}
 	args := mountArgs(d.m, host, filepath.Join(home, ".ssh", "known_hosts"))
 	if wholeDisks() {
-		args[2] = `\\.\` + args[2]
+		args = wholeDisk(args)
 	}
 	c := exec.Command(d.sshfs, args...)
 	hideWindow(c)
