@@ -11,9 +11,9 @@ sky.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, .1, 600);
-const YELLOW = 0xffd400, MIST = 0xc5ccff, GREEN = 0x3dd68c;
+const YELLOW = 0xffd400, MIST = 0xb6c6d6, GREEN = 0x3dd68c;
 
-scene.add(new THREE.HemisphereLight(0xdfe4ff, 0x101660, 1.7));
+scene.add(new THREE.HemisphereLight(0xe2f0ff, 0x0b141d, 1.7));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(-4, 8, 6);
 scene.add(sun);
@@ -56,7 +56,7 @@ function stars(count, size, near, far) {
   for (let i = 0; i < count; i++) {
     const v = new THREE.Vector3(rand() - .5, rand() - .5, rand() - .5).normalize().multiplyScalar(near + rand() * (far - near));
     pos.set([v.x, v.y, v.z], i * 3);
-    c.set([0xffffff, MIST, 0x8fa0ff][Math.floor(rand() * 3)]);
+    c.set([0xffffff, MIST, 0x7cc4e8][Math.floor(rand() * 3)]);
     col.set([c.r, c.g, c.b], i * 3);
   }
   const geo = new THREE.BufferGeometry();
@@ -67,7 +67,7 @@ function stars(count, size, near, far) {
 const farStars = stars(2000, .9, 80, 220), nearStars = stars(260, .3, 30, 70);
 scene.add(farStars, nearStars);
 
-for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x2233cc, .55], [-30, -20, -60, 70, 0x4a2fc0, .3]]) {
+for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x14587a, .45], [-30, -20, -60, 70, 0x0f6a63, .22]]) {
   const cloud = sprite(c, s, o);
   cloud.position.set(x, y, z);
   scene.add(cloud);
@@ -77,7 +77,7 @@ for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x2233cc, .55], [-30, -20, -
 const grid = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   vertexShader: 'varying vec2 at;void main(){at=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: 'varying vec2 at;void main(){vec2 g=abs(fract(at/.8-.5)-.5)/fwidth(at/.8);float line=1.-min(min(g.x,g.y),1.);float fade=1.-smoothstep(2.,11.,length(at*vec2(.75,1.)));gl_FragColor=vec4(.55,.62,1.,line*fade*.22);}'
+  fragmentShader: 'varying vec2 at;void main(){vec2 g=abs(fract(at/.8-.5)-.5)/fwidth(at/.8);float line=1.-min(min(g.x,g.y),1.);float fade=1.-smoothstep(2.,11.,length(at*vec2(.75,1.)));gl_FragColor=vec4(.45,.68,.82,line*fade*.22);}'
 }));
 grid.rotation.x = -Math.PI / 2;
 grid.position.y = -.02;
@@ -105,7 +105,7 @@ function slab(w, h, d, r, material) {
 // A flat zone on the floor with a thin edge, one for each end of the diagram.
 function plate(x, w, d) {
   const shape = outline(w, d, .22);
-  const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 8), new THREE.MeshBasicMaterial({color: 0x141b6e, transparent: true, opacity: .55, depthWrite: false}));
+  const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 8), new THREE.MeshBasicMaterial({color: 0x13283a, transparent: true, opacity: .55, depthWrite: false}));
   const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(shape.getPoints(8)), new THREE.LineBasicMaterial({color: MIST, transparent: true, opacity: .4}));
   for (const part of [fill, edge]) { part.rotation.x = -Math.PI / 2; part.position.x = x; scene.add(part); }
 }
@@ -113,7 +113,7 @@ function plate(x, w, d) {
 function label(text, height = .36, colour = '#ffffff') {
   const art = surface(640, 96, g => {
     g.font = font(700, 48); g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = '#070a2e'; g.shadowBlur = 14;
+    g.shadowColor = '#080d14'; g.shadowBlur = 14;
     g.fillStyle = colour; g.fillText(text, 320, 50); g.fillText(text, 320, 50);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
@@ -131,7 +131,7 @@ const stateColour = () => link === 'wifi' || link === 'vpn' ? '#3dd68c' : '#ffd4
 plate(-3.15, 2.7, 2.3);
 const pc = new THREE.Group();
 const screenArt = surface(640, 420, g => {
-  g.fillStyle = '#0b0f45'; g.fillRect(0, 0, 640, 420);
+  g.fillStyle = '#0f1b28'; g.fillRect(0, 0, 640, 420);
   g.fillStyle = '#fff'; g.font = font(750, 40); g.fillText('This PC', 34, 66);
   const drive = (y, name, note, fill, colour) => {
     g.fillStyle = '#ffffff14'; round(g, 24, y, 592, 134, 14); g.fill();
@@ -139,21 +139,21 @@ const screenArt = surface(640, 420, g => {
     g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52);
     g.fillStyle = '#ffffff30'; g.fillRect(134, y + 68, 456, 14);
     g.fillStyle = colour; g.fillRect(134, y + 68, 456 * fill, 14);
-    g.fillStyle = '#c5ccff'; g.font = font(500, 25); g.fillText(note, 134, y + 114);
+    g.fillStyle = '#b6c6d6'; g.font = font(500, 25); g.fillText(note, 134, y + 114);
   };
-  drive(96, 'Local Disk (C:)', 'On this computer', .58, '#8fa0ff');
+  drive(96, 'Local Disk (C:)', 'On this computer', .58, '#4cc2ff');
   const gone = link === 'gone';
   drive(250, gone ? 'Home server (disconnected) (S:)' : 'Home server (S:)',
     {wifi: 'On the server, over home Wi-Fi', vpn: 'On the server, over the VPN', wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
     gone ? 0 : .34, stateColour());
 });
-const monitor = slab(2.3, 1.56, .12, .09, solid(0x2b338c));
+const monitor = slab(2.3, 1.56, .12, .09, solid(0x2c435a));
 monitor.position.y = 1.2;
 const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 1.42), new THREE.MeshBasicMaterial({map: screenArt.map}));
 screen.position.set(0, 1.2, .065);
-const neck = slab(.26, .42, .08, .03, solid(0x4a55b8));
+const neck = slab(.26, .42, .08, .03, solid(0x52708c));
 neck.position.set(0, .24, -.04);
-const foot = slab(.9, .55, .07, .1, solid(0x4a55b8));
+const foot = slab(.9, .55, .07, .1, solid(0x52708c));
 foot.rotation.x = -Math.PI / 2;
 foot.position.set(0, .04, 0);
 pc.add(monitor, screen, neck, foot);
@@ -167,7 +167,7 @@ label('This PC').position.set(-3.15, .05, 1.55);
 plate(3.15, 2.5, 2.3);
 const server = new THREE.Group(), lights = [];
 for (let i = 0; i < 3; i++) {
-  const unit = slab(1.6, .44, .95, .07, solid(0x2b338c));
+  const unit = slab(1.6, .44, .95, .07, solid(0x2c435a));
   unit.position.y = .28 + i * .52;
   server.add(unit);
   for (let j = 0; j < 5; j++) {
@@ -208,12 +208,12 @@ function trace(z) {
 
 function node(z, name, icon) {
   const art = surface(256, 256, g => {
-    g.fillStyle = '#0b0f45'; round(g, 4, 4, 248, 248, 52); g.fill();
-    g.strokeStyle = '#c5ccff'; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#0f1b28'; round(g, 4, 4, 248, 248, 52); g.fill();
+    g.strokeStyle = '#b6c6d6'; g.lineWidth = 6; g.stroke();
     g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 16; g.lineCap = 'round'; g.lineJoin = 'round';
     icon(g);
   });
-  const body = slab(.74, .74, .14, .16, solid(0x232a78));
+  const body = slab(.74, .74, .14, .16, solid(0x22384e));
   body.rotation.x = -Math.PI / 2;
   body.position.set(0, .07, z);
   const top = new THREE.Mesh(new THREE.PlaneGeometry(.74, .74), new THREE.MeshBasicMaterial({map: art.map, transparent: true}));
@@ -273,7 +273,7 @@ const files = ['S:\\projects\\api', 'S:\\films\\holiday.mkv', 'S:\\photos', 'S:\
     g.font = '700 40px "Cascadia Mono", Consolas, monospace';
     const w = g.measureText(name).width + 48;
     g.fillStyle = '#ffd400'; round(g, 320 - w / 2, 14, w, 68, 14); g.fill();
-    g.fillStyle = '#070a2e'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 320, 50);
+    g.fillStyle = '#080d14'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 320, 50);
   });
   const s = new THREE.Sprite(new THREE.SpriteMaterial({map: art.map, transparent: true, depthWrite: false, depthTest: false}));
   s.scale.set(2.2, .33, 1);
@@ -286,15 +286,15 @@ const files = ['S:\\projects\\api', 'S:\\films\\holiday.mkv', 'S:\\photos', 'S:\
 
 const driveArt = surface(640, 240, g => {
   const gone = link === 'gone', colour = stateColour();
-  g.fillStyle = '#0b0f45'; round(g, 6, 6, 628, 228, 30); g.fill();
-  g.strokeStyle = gone ? '#ffd400' : '#c5ccff'; g.lineWidth = 5; g.setLineDash(gone ? [18, 14] : []); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#0f1b28'; round(g, 6, 6, 628, 228, 30); g.fill();
+  g.strokeStyle = gone ? '#ffd400' : '#b6c6d6'; g.lineWidth = 5; g.setLineDash(gone ? [18, 14] : []); g.stroke(); g.setLineDash([]);
   g.fillStyle = colour; round(g, 36, 40, 160, 160, 28); g.fill();
-  g.fillStyle = '#070a2e'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('S:', 118, 125);
+  g.fillStyle = '#080d14'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('S:', 118, 125);
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   g.fillStyle = '#fff'; g.font = font(750, 48); g.fillText('Home server', 228, 96);
   g.fillStyle = '#ffffff30'; g.fillRect(228, 124, 376, 16);
   if (!gone) { g.fillStyle = colour; g.fillRect(228, 124, 128, 16); }
-  g.fillStyle = '#c5ccff'; g.font = font(500, 34);
+  g.fillStyle = '#b6c6d6'; g.font = font(500, 34);
   g.fillText({wifi: 'Connected', vpn: 'Connected', wait: 'Not answering', back: 'Connecting...', gone: 'Disconnected'}[link], 228, 190);
 });
 const drive = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .9), new THREE.MeshBasicMaterial({map: driveArt.map, transparent: true}));
@@ -306,15 +306,15 @@ scene.add(drive);
 
 // yaw and pitch turn around the diagram, reach scales the distance, look is what is centred.
 const shotList = {
-  hero:   {yaw: 0,    pitch: .52, reach: 1,    look: [0, .4, .45], dim: 1,   files: 0},
-  paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1},
-  routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0},
-  away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0},
-  far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: .2,  files: 0}
+  hero:   {yaw: 0,    pitch: .52, reach: .86,  look: [0, .4, .45], dim: 1,   files: 0, x: 0,    y: .185},
+  paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1, x: -.21, y: 0},
+  routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0, x: -.21, y: 0},
+  away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0, x: -.21, y: 0},
+  far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: 0,   files: 0, x: -.21, y: 0}
 };
 const sections = [...document.querySelectorAll('[data-shot]')];
-const shot = {yaw: 0, pitch: 0, reach: 1, look: new THREE.Vector3(), dim: 1, files: 0};
-const aim = {yaw: 0, pitch: 0, reach: 1, look: new THREE.Vector3(), dim: 1, files: 0};
+const shot = {yaw: 0, pitch: 0, reach: 1, look: new THREE.Vector3(), dim: 1, files: 0, x: 0, y: 0};
+const aim = {yaw: 0, pitch: 0, reach: 1, look: new THREE.Vector3(), dim: 1, files: 0, x: 0, y: 0};
 
 function scrolled() {
   const mid = scrollY + innerHeight / 2;
@@ -324,7 +324,7 @@ function scrolled() {
   let k = THREE.MathUtils.clamp((mid - centres[i]) / (centres[i + 1] - centres[i]), 0, 1);
   k = k * k * (3 - 2 * k);
   const a = shotList[sections[i].dataset.shot], b = shotList[sections[i + 1].dataset.shot];
-  for (const key of ['yaw', 'pitch', 'reach', 'dim', 'files']) aim[key] = THREE.MathUtils.lerp(a[key], b[key], k);
+  for (const key of ['yaw', 'pitch', 'reach', 'dim', 'files', 'x', 'y']) aim[key] = THREE.MathUtils.lerp(a[key], b[key], k);
   aim.look.fromArray(a.look).lerp(new THREE.Vector3().fromArray(b.look), k);
 }
 
@@ -334,12 +334,10 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   const narrow = innerWidth <= 900;
-  // On a wide screen the picture sits right of the text, on a phone above it.
+  // On a wide screen the picture sits under or beside the text, on a phone above it.
   const share = narrow ? 1 : .55;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   distance = Math.max(9.4 / (2 * tan * camera.aspect * share), narrow ? 5 / (2 * tan * .42) : 6.6 / (2 * tan));
-  camera.setViewOffset(width, height, narrow ? 0 : -width * .21, narrow ? height * .24 : 0, width, height);
-  camera.updateProjectionMatrix();
   scrolled();
 }
 
@@ -368,13 +366,15 @@ let time = 0, last = 0, playing = false, snap = true;
 
 function frame() {
   const ease = snap ? 1 : .07;
-  for (const key of ['yaw', 'pitch', 'reach', 'dim', 'files']) shot[key] += (aim[key] - shot[key]) * ease;
+  for (const key of ['yaw', 'pitch', 'reach', 'dim', 'files', 'x', 'y']) shot[key] += (aim[key] - shot[key]) * ease;
   shot.look.lerp(aim.look, ease);
   tilt.lerp(pointer, snap ? 1 : .05);
 
-  const yaw = shot.yaw + tilt.x * .12, pitch = shot.pitch + tilt.y * .06, d = distance * shot.reach;
+  const yaw = shot.yaw + tilt.x * .12, pitch = shot.pitch + tilt.y * .06, d = distance * (innerWidth <= 900 ? Math.max(shot.reach, 1) : shot.reach);
   camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d).add(shot.look);
   camera.lookAt(shot.look);
+  const narrow = innerWidth <= 900;
+  camera.setViewOffset(width, height, narrow ? 0 : width * shot.x, narrow ? height * .24 : -height * shot.y, width, height);
   renderer.domElement.style.opacity = innerWidth <= 900 ? Math.min(shot.dim, scrollY > innerHeight * .4 ? .55 : 1) : shot.dim;
 
   farStars.rotation.y = time * .004 + tilt.x * .02;
