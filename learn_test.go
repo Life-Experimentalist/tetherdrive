@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestLearnHomeAddresses(t *testing.T) {
@@ -37,6 +38,15 @@ func TestLearnHomeAddresses(t *testing.T) {
 	localNetworks = func() []netip.Prefix { return nil }
 	if got := m.hosts(); !slices.Equal(got, []string{"box.example", "100.70.0.1", "192.168.5.9"}) {
 		t.Errorf("away: %v", got)
+	}
+	timeNow = func() time.Time { return time.Now().Add(forgetAfter + time.Hour) } // the VPN was removed here
+	defer func() { timeNow = time.Now }()
+	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, []string{"192.168.5.9"}) {
+		t.Errorf("a month on: %v", got)
+	}
+	vpn = true // and installed again
+	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, want) {
+		t.Errorf("installed again: %v", got)
 	}
 	told = []string{"192.168.5.9"} // the machine left the VPN
 	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, told) {

@@ -388,17 +388,11 @@ func (d *drive) answers(hosts []string, soon bool) (route, error) {
 	return pickRoute(ctx, d.m.Port, hosts, soon || len(d.m.hosts()) > 1)
 }
 
-// nearer learns the machine's addresses through the way that was found. When
-// that way goes beyond this PC's own networks and the machine has an address on
-// one of them, it gives that instead.
+// nearer is for a way that goes beyond this PC's own networks. It asks the
+// machine for an address on one of them, and gives that way if there is one.
 func (d *drive) nearer(via route) route {
 	local := localNetworks()
-	if onNetworks(local, via.host) { // nothing to wait for
-		go func(m Machine) {
-			ctx, cancel := context.WithTimeout(context.Background(), dialTime)
-			defer cancel()
-			learn(ctx, m, via.host)
-		}(d.m)
+	if onNetworks(local, via.host) {
 		return via
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), dialTime)
@@ -417,6 +411,22 @@ func (d *drive) nearer(via route) route {
 		}
 	}
 	return via
+}
+
+// keepLearning asks the machine for its addresses when the drive connects and
+// now and then after, so that one that changes or a VPN added later is known
+// before it is needed.
+func (d *drive) keepLearning(done chan struct{}, host string) {
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), dialTime)
+		learn(ctx, d.m, host)
+		cancel()
+		select {
+		case <-done:
+			return
+		case <-time.After(learnEvery):
+		}
+	}
 }
 
 // mounted never waits longer than limit, since a stalled mount can hang a plain
@@ -644,6 +654,7 @@ func (d *drive) watch(done chan struct{}, most time.Duration) (up bool) {
 	d.mu.Unlock()
 	refreshExplorer(d.m.DriveLetter, d.m.Name)
 	d.set(trouble{state: stConnected})
+	go d.keepLearning(done, via.host)
 	for {
 		select {
 		case <-done:

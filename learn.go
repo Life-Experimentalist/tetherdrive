@@ -16,11 +16,26 @@ import (
 
 // A machine's addresses change, at home and elsewhere. After a drive connects,
 // the machine is asked what addresses it has, and each one that lets this PC in
-// is remembered. It stays while the machine still has it, so a VPN address is
-// kept while that VPN is off here. They are kept apart from the settings, which
-// stay as the person wrote them.
+// is remembered. A VPN address stays while that VPN is off here. One is
+// forgotten when the machine no longer has it, or when it has not let this PC in
+// for a month, as happens after a VPN is removed from this PC. They are kept
+// apart from the settings, which stay as the person wrote them.
 
-var learnedLock sync.Mutex
+const (
+	forgetAfter = 30 * 24 * time.Hour
+	learnEvery  = 30 * time.Minute // while a drive stays connected
+)
+
+// known is a remembered address and when it last let this PC in.
+type known struct {
+	Host string    `json:"host"`
+	In   time.Time `json:"in"`
+}
+
+var (
+	learnedLock sync.Mutex
+	timeNow     = time.Now // a test puts its own in
+)
 
 // learnedFile is where they are kept. A test puts its own in.
 var learnedFile = func() string {
@@ -33,10 +48,10 @@ var learnedFile = func() string {
 
 func (m Machine) learnedKey() string { return fmt.Sprintf("%s:%d", strings.ToLower(m.Host), m.Port) }
 
-func readLearned() map[string][]string {
-	all := map[string][]string{}
+func readLearned() map[string][]known {
+	all := map[string][]known{}
 	if b, err := os.ReadFile(learnedFile()); err == nil {
-		json.Unmarshal(b, &all) // a damaged file is learned again
+		json.Unmarshal(b, &all) // what is damaged is learned again
 	}
 	return all
 }
@@ -46,9 +61,9 @@ func readLearned() map[string][]string {
 func (m Machine) learned() (hosts []string) {
 	learnedLock.Lock()
 	defer learnedLock.Unlock()
-	for _, h := range readLearned()[m.learnedKey()] {
-		if _, err := netip.ParseAddr(h); err == nil {
-			hosts = append(hosts, h)
+	for _, k := range readLearned()[m.learnedKey()] {
+		if _, err := netip.ParseAddr(k.Host); err == nil {
+			hosts = append(hosts, k.Host)
 		}
 	}
 	return hosts
@@ -84,7 +99,7 @@ var signsIn = func(ctx context.Context, m Machine, host string) bool {
 
 // learn asks the machine through host for its addresses, remembers them and
 // gives those it remembers.
-func learn(ctx context.Context, m Machine, host string) (known []string) {
+func learn(ctx context.Context, m Machine, host string) (hosts []string) {
 	told, err := askAddresses(ctx, m, host)
 	if err != nil {
 		return nil
@@ -109,17 +124,22 @@ func learn(ctx context.Context, m Machine, host string) (known []string) {
 	learnedLock.Lock()
 	defer learnedLock.Unlock()
 	all := readLearned()
-	had := all[m.learnedKey()]
+	var keep []known
 	for i, h := range told {
-		if in[i] || slices.Contains(had, h) {
-			known = append(known, h)
+		at := slices.IndexFunc(all[m.learnedKey()], func(k known) bool { return k.Host == h })
+		switch {
+		case in[i]:
+			keep = append(keep, known{h, timeNow()})
+		case at >= 0 && timeNow().Sub(all[m.learnedKey()][at].In) < forgetAfter:
+			keep = append(keep, all[m.learnedKey()][at])
+		default:
+			continue
 		}
+		hosts = append(hosts, h)
 	}
-	if !slices.Equal(had, known) {
-		all[m.learnedKey()] = known
-		if b, err := json.Marshal(all); err == nil {
-			os.WriteFile(learnedFile(), b, 0o600)
-		}
+	all[m.learnedKey()] = keep
+	if b, err := json.Marshal(all); err == nil {
+		os.WriteFile(learnedFile(), b, 0o600)
 	}
-	return known
+	return hosts
 }

@@ -139,7 +139,7 @@ All the addresses must lead to the same machine, on the same port. The others ar
 
 An address on your own Wi-Fi or Ethernet network, such as `192.168.1.20` while the PC is on `192.168.1.x`, is tried before `host`. So with a VPN address as `host` and the home address in `other_hosts`, the drive goes straight over the home network when it connects at home, and over the VPN elsewhere. A drive that is already up over the VPN stays there until that connection stops.
 
-You don't have to type those addresses. After a drive connects, Tetherdrive asks the machine what addresses it has (`hostname -I`, which Linux has) and remembers each one that lets you in, on your home network or through a VPN. It stays remembered while the machine still has it, so a VPN address is kept while that VPN is off on your PC. They are kept in `%LOCALAPPDATA%\Tetherdrive\addresses.json`.
+You don't have to type those addresses. After a drive connects, Tetherdrive asks the machine what addresses it has (`hostname -I`, which Linux has) and remembers each one that lets you in, on your home network or through a VPN. It asks again every half hour while connected, so a new address or a VPN you add later is picked up. A VPN address stays while that VPN is off on your PC. An address is forgotten when the machine no longer has it, or when it hasn't let you in for 30 days, as happens after you uninstall a VPN. A VPN that only the machine has is never saved. They are kept in `%LOCALAPPDATA%\Tetherdrive\addresses.json`.
 
 An address that starts with `fe80:` works only on the same network as the machine, so it is tried before `host`. Many machines keep that address when the router gives them a new IP.
 
