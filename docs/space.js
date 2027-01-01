@@ -73,16 +73,6 @@ for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x14587a, .45], [-30, -20, -
   scene.add(cloud);
 }
 
-// A floor grid that fades out around the diagram, so there is a sense of depth.
-const grid = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false,
-  vertexShader: 'varying vec2 at;void main(){at=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: 'varying vec2 at;void main(){vec2 g=abs(fract(at/.8-.5)-.5)/fwidth(at/.8);float line=1.-min(min(g.x,g.y),1.);float fade=1.-smoothstep(2.,11.,length(at*vec2(.75,1.)));gl_FragColor=vec4(.45,.68,.82,line*fade*.22);}'
-}));
-grid.rotation.x = -Math.PI / 2;
-grid.position.y = -.02;
-scene.add(grid);
-
 // ---- building blocks ----
 
 const solid = color => new THREE.MeshStandardMaterial({color, roughness: .45, metalness: .2});
