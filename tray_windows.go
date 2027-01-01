@@ -96,6 +96,7 @@ type iconInfo struct {
 }
 
 type tray struct {
+	pause      pause // every drive is disconnected; guarded by mu
 	wnd        uintptr
 	icons      [4]uintptr
 	panel      *panel
@@ -147,6 +148,9 @@ func (t *tray) changed() { pPostMessage.Call(t.wnd, wmState, 0, 0) }
 // the file is wrong, the drives that run stay as they are.
 func (t *tray) follow() {
 	for ; ; time.Sleep(3 * time.Second) {
+		if t.paused().over(time.Now()) {
+			t.post(func() { t.setPause(pause{}) })
+		}
 		t.reload("")
 	}
 }
@@ -170,7 +174,8 @@ func (t *tray) reload(asked string) {
 	}
 	t.mu.Unlock()
 	if err != nil {
-		t.tell("The settings file has a mistake: " + err.Error() + ". Until it is corrected, nothing changes.")
+		// No note pops up: the icon turns red and the panel says what is wrong.
+		logf("the settings file has a mistake: %v", err)
 	} else {
 		t.apply(c, asked)
 	}
@@ -180,6 +185,9 @@ func (t *tray) reload(asked string) {
 // apply stops the drives that changed or went, then starts the new ones. A
 // change that only concerns agents leaves the drive alone.
 func (t *tray) apply(c Config, asked string) {
+	if t.paused().on {
+		c.Machines = nil
+	}
 	want := map[string]Machine{}
 	for _, m := range c.Machines {
 		if m.DriveLetter != "" && !m.Off {
@@ -220,6 +228,48 @@ func (t *tray) apply(c Config, asked string) {
 	for _, d := range fresh {
 		go d.run()
 	}
+}
+
+func (t *tray) paused() pause {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.pause
+}
+
+// setPause disconnects every drive or brings them back.
+func (t *tray) setPause(p pause) {
+	if err := writePause(t.stateDir, p); err != nil {
+		t.fail("disconnect all", err)
+		return
+	}
+	t.mu.Lock()
+	t.pause = p
+	t.mu.Unlock()
+	t.panel.failed = ""
+	t.panel.refresh()
+	go func() {
+		t.loading.Lock()
+		t.seen = time.Time{} // apply the settings again
+		t.loading.Unlock()
+		t.reload("")
+	}()
+}
+
+func (t *tray) disconnectAll() {
+	drives, _, _ := t.snapshot()
+	var up []string
+	for _, d := range drives {
+		if d.mounted() {
+			up = append(up, d.m.DriveLetter+":")
+		}
+	}
+	do := func() { t.setPause(pause{on: true}) }
+	if up == nil {
+		do()
+		return
+	}
+	names := strings.Join(up, " and ")
+	t.panel.question("Disconnect all?", names+" will be gone until you reconnect.\n\n"+closeFirst+names+" first.", "Disconnect", do)
 }
 
 func (t *tray) snapshot() ([]*drive, Config, error) {
@@ -376,7 +426,9 @@ func (t *tray) show(op uintptr) {
 	for _, d := range drives {
 		tip += "\n" + d.m.Name + " (" + d.m.DriveLetter + ":) " + stateNames[d.status().state]
 	}
-	if cfgErr == nil && len(drives) == 0 {
+	if t.paused().on {
+		tip += "\nAll drives are disconnected"
+	} else if cfgErr == nil && len(drives) == 0 {
 		tip += "\nNo drive is turned on"
 	}
 	if len(utf16.Encode([]rune(tip))) > 127 { // Windows cuts it there
@@ -450,6 +502,17 @@ func (t *tray) listData(p *panel) listData {
 			p.goTo(onForm)
 		},
 		settings: func() { p.goTo(onSettings) },
+
+		pause:      t.paused(),
+		disconnect: t.disconnectAll,
+		reconnect:  func() { t.setPause(pause{}) },
+		reconnectIn: func(after time.Duration) {
+			next := pause{on: true}
+			if after > 0 {
+				next.until = time.Now().Add(after).Round(0) // the clock, also through sleep
+			}
+			t.setPause(next)
+		},
 	}
 	if cfgErr != nil {
 		d.problem = capital(cfgErr.Error()) + "."
@@ -475,6 +538,8 @@ func (t *tray) row(p *panel, cfg Config, x Machine, drives []*drive) row {
 	case x.DriveLetter == "":
 		r.state, r.line = stOff, "On, no drive letter"
 		r.notes = []string{"Choose a letter to see its files in Explorer."}
+	case t.paused().on:
+		r.state, r.line = stOff, letter+"Disconnected"
 	case i < 0: // between two settings
 		r.state, r.line = stConnecting, letter+capital(stateNames[stConnecting])
 	default:
@@ -822,6 +887,7 @@ func runTray() error {
 	t.show(nimAdd)
 	logf("started, version %s", version)
 	t.turnOffEjected()
+	t.pause = readPause(state)
 	go t.follow()
 
 	var ms message

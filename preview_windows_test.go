@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Set TETHERDRIVE_PREVIEW to a folder to get pictures of the panel's pages.
@@ -24,7 +25,10 @@ func TestPreview(t *testing.T) {
 	f := newForm(spark, "Server")
 	f.agents = true
 	pages := map[string]func(*page){
-		"list":  func(p *page) { p.list(listData{rows: rows, note: "This PC's Wi-Fi signal is weak (31%)."}) },
+		"list": func(p *page) { p.list(listData{rows: rows, note: "This PC's Wi-Fi signal is weak (31%)."}) },
+		"disconnected": func(p *page) {
+			p.list(listData{rows: rows, pause: pause{on: true, until: time.Now().Add(time.Hour)}})
+		},
 		"empty": func(p *page) { p.list(listData{}) },
 		"settings": func(p *page) {
 			p.settings(settingsData{auto: true, version: version, agents: []string{"AI agents may read some folders on Server."}})

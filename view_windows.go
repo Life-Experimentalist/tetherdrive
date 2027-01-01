@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // What the panel shows. Each page is a list of parts, made from plain data, so
@@ -138,6 +139,10 @@ type listData struct {
 	add      func()
 	settings func()
 	file     func()
+
+	pause                 pause
+	disconnect, reconnect func()
+	reconnectIn           func(time.Duration) // 0 for never by itself
 }
 
 func (p *page) list(d listData) {
@@ -164,14 +169,50 @@ func (p *page) list(d listData) {
 		p.button("first", "Add a machine", kPrimary, margin, inner, d.add)
 		p.y += 44
 	}
+	if d.pause.on {
+		p.disconnected(d)
+	}
 	for _, r := range d.rows {
 		p.machine(r)
+	}
+	if !d.pause.on && len(d.rows) > 0 {
+		p.button("disconnect", "Disconnect all", kButton, margin, inner, d.disconnect)
+		p.y += 40
 	}
 	if d.note != "" {
 		p.para(margin+4, inner-8, d.note, fSmall, true)
 		p.y += 8
 	}
 	p.y += 8
+}
+
+// disconnected is what the list shows after "Disconnect all".
+func (p *page) disconnected(d listData) {
+	p.para(margin+4, inner-8, "All drives are disconnected", fStrong, false)
+	p.y += 6
+	when := "They stay that way until you reconnect."
+	if !d.pause.until.IsZero() {
+		when = "They come back by themselves at " + d.pause.until.Local().Format("15:04") + "."
+	}
+	p.para(margin+4, inner-8, when, fSmall, true)
+	p.y += 10
+	p.button("reconnect", "Reconnect now", kPrimary, margin, inner, d.reconnect)
+	p.y += 44
+	p.para(margin+4, inner-8, "Or reconnect by itself after", fSmall, true)
+	p.y += 8
+	choices := []struct {
+		text  string
+		after time.Duration
+	}{{"30 min", 30 * time.Minute}, {"1 hour", time.Hour}, {"3 hours", 3 * time.Hour}, {"Never", 0}}
+	cell := float64(inner) / float64(len(choices))
+	for i, c := range choices {
+		p.add(part{
+			id: "after " + c.text, kind: kChip, text: c.text, font: fSmall, on: c.after == 0 && d.pause.until.IsZero(),
+			b:   box{margin + float64(i)*cell, p.y, cell - 4, 30},
+			act: func() { d.reconnectIn(c.after) },
+		})
+	}
+	p.y += 46
 }
 
 func (p *page) notice(title string, text ...string) {

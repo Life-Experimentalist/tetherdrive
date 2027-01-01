@@ -34,6 +34,8 @@ refused. Changes apply within a few seconds of saving.
   slow. Search and build on the machine itself over SSH when you can.
 - `NAME (disconnected)` is a stand-in: the machine is unreachable. It holds one note
   that says why, and refuses every save. Do not retry writes in a loop.
+- When no drive letter is there at all, the user may have pressed **Disconnect all**
+  in the panel. Do not bring the drives back; ask them.
 - A drive with `read_only` true is read only on the server. Do not try to get around it.
 - Never turn a machine off, or quit the program, while something may be copying to it.
   Ask the user first.

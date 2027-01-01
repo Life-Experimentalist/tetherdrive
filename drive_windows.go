@@ -32,7 +32,6 @@ const (
 
 	mountTime = 3 * time.Minute
 	backTime  = 20 * time.Second // the same, once the server has answered quickly
-	quick     = 3 * time.Second  // how fast a lost server must answer to get its letter back
 
 	// Explorer waits with a drive that does not answer, so these are short.
 	lookEvery = 3 * time.Second

@@ -61,7 +61,9 @@ From version 0.6.0, `tetherdrive skill` writes [a skill](skills/tetherdrive/SKIL
 
 ## The panel
 
-Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. The gear has **Start with Windows**, the settings file, the log folder and **Quit**. The panel follows the light or dark setting of Windows and can be used with the keyboard alone.
+Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. **Disconnect all** removes every drive at once and ends its `ssh` processes, while the icon stays. **Reconnect now** brings them back, or pick 30 minutes, 1 hour or 3 hours and they come back by themselves. It stays that way through a restart.
+
+Nothing opens or pops up by itself. Notes by the clock only answer something you just did. The gear has **Start with Windows**, the settings file, the log folder and **Quit**. The panel follows the light or dark setting of Windows and can be used with the keyboard alone.
 
 The tray icon is a green tick when every drive is connected, amber dots while one is connecting or can't be reached, a red `!` when something needs you, and a grey ring when nothing is turned on. A machine shows one of these, with why and what to do below it:
 
@@ -81,7 +83,6 @@ Windows waits for a drive that doesn't answer, and This PC hangs with it. So a d
 - It is called `NAME (disconnected)` in This PC and answers at once, because it runs on your PC.
 - It holds one note that says what is wrong. Everything else gives "The network location cannot be reached" instead of "not found".
 - It refuses every save, so nothing can end up in a place that goes away.
-- When Explorer is sent to a path on it, a notification says that the machine is disconnected.
 
 The real drive comes back by itself once the server answers within 3 seconds.
 

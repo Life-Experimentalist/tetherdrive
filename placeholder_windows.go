@@ -262,17 +262,9 @@ func (d *drive) startStandIn(note string) (*standIn, error) {
 	}
 	s := &standIn{job: job, in: in, said: note, done: make(chan struct{})}
 	go func() { c.Wait(); w.Close(); close(s.done) }()
-	go func() {
-		// Explorer looks at pinned and recent folders by itself when a drive comes
-		// or goes, so the first moments don't count. One note is enough.
-		begin, told := time.Now(), false
-		for l := bufio.NewScanner(asked); l.Scan(); {
-			if !told && time.Since(begin) > 10*time.Second {
-				told = true
-				d.tell(d.m.Name + " is disconnected, so its files can't be opened now. " + d.m.DriveLetter + ": comes back by itself.")
-			}
-		}
-	}()
+	// What asks for files is read and let go. Nothing pops up for it: any program
+	// may look at a drive, at any moment.
+	go io.Copy(io.Discard, asked)
 	if _, err := io.WriteString(in, note+"\x00"); err != nil {
 		return nil, err
 	}
