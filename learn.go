@@ -56,17 +56,27 @@ func readLearned() map[string][]known {
 	return all
 }
 
-// learned gives the addresses the machine told of before. Only IP addresses are
-// taken from the file, since they end up on an ssh command line.
+// learned gives the addresses the machine told of before. The file is checked
+// as the machine's answer is, since these end up on an ssh command line.
 func (m Machine) learned() (hosts []string) {
 	learnedLock.Lock()
 	defer learnedLock.Unlock()
 	for _, k := range readLearned()[m.learnedKey()] {
-		if _, err := netip.ParseAddr(k.Host); err == nil {
+		if plainIP(k.Host) {
 			hosts = append(hosts, k.Host)
 		}
 	}
 	return hosts
+}
+
+// plainIP says whether h is an IP address written the one usual way. Anything
+// else could carry text of the machine's own choosing, as the part after % does,
+// onto a command line here. It also leaves out addresses that mean something on
+// one cable or one machine only.
+func plainIP(h string) bool {
+	ip, err := netip.ParseAddr(h)
+	return err == nil && ip.Zone() == "" && ip.String() == h &&
+		!ip.IsLinkLocalUnicast() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsMulticast()
 }
 
 // onNetworks says whether the address is on one of these networks.
@@ -104,12 +114,7 @@ func learn(ctx context.Context, m Machine, host string) (hosts []string) {
 	if err != nil {
 		return nil
 	}
-	// Only IP addresses are taken, and none that means something on one cable
-	// or one machine only.
-	told = slices.DeleteFunc(told, func(h string) bool {
-		ip, err := netip.ParseAddr(h)
-		return err != nil || ip.IsLinkLocalUnicast() || ip.IsLoopback()
-	})
+	told = slices.DeleteFunc(told, func(h string) bool { return !plainIP(h) })
 	told = told[:min(len(told), 32)]
 	in := make([]bool, len(told))
 	var wg sync.WaitGroup

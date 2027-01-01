@@ -16,7 +16,7 @@ func TestLearnHomeAddresses(t *testing.T) {
 	learnedFile = func() string { return file }
 	home := []netip.Prefix{netip.MustParsePrefix("192.168.5.0/24")}
 	localNetworks = func() []netip.Prefix { return home }
-	told := []string{"100.70.0.1", "172.17.0.1", "192.168.5.8", "192.168.5.9", "fe80::1", "-oProxyCommand=x"}
+	told := []string{"100.70.0.1", "172.17.0.1", "192.168.5.8", "192.168.5.9", "fe80::1", "fd00::1%x;calc", "-oProxyCommand=x"}
 	askAddresses = func(context.Context, Machine, string) ([]string, error) { return told, nil }
 	vpn := true
 	signsIn = func(_ context.Context, _ Machine, host string) bool {
