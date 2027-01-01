@@ -147,7 +147,7 @@ An address that starts with `fe80:` works only on the same network as the machin
 
 ## Linux and macOS (first version)
 
-This part has not been run on a real Linux or macOS machine yet. It builds for both, and its logic is tested on Windows with a stand-in for `sshfs`, but nobody has mounted anything with it. Expect rough edges and please report them.
+On Linux this has been tried once, on Ubuntu 24.04 (arm64): mounting read only, remounting after a dropped and after a frozen connection, and unmounting on stop. Big copies and writing have not been tried, and nothing has been run on a Mac. Expect rough edges and please report them.
 
 There is no tray icon or panel. One command keeps the machines mounted while it runs:
 
