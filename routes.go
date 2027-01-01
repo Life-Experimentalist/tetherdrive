@@ -57,13 +57,13 @@ func (e routeErrors) Error() string {
 func (m Machine) hosts() []string {
 	var near, far []string
 	local := localNetworks()
-	// An address the machine told of counts only while this PC is on its network.
+	all := append([]string{m.Host}, m.OtherHosts...)
 	for _, h := range m.learned() {
-		if onNetworks(local, h) && h != m.Host && !slices.Contains(m.OtherHosts, h) {
-			near = append(near, h)
+		if !slices.Contains(all, h) {
+			all = append(all, h)
 		}
 	}
-	for _, h := range append([]string{m.Host}, m.OtherHosts...) {
+	for _, h := range all {
 		if ip, err := netip.ParseAddr(h); onNetworks(local, h) || err == nil && ip.IsLinkLocalUnicast() {
 			near = append(near, h)
 		} else {

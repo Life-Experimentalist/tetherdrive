@@ -388,11 +388,17 @@ func (d *drive) answers(hosts []string, soon bool) (route, error) {
 	return pickRoute(ctx, d.m.Port, hosts, soon || len(d.m.hosts()) > 1)
 }
 
-// nearer is for a way to the machine that goes beyond this PC's own networks.
-// It asks the machine for an address on one of them, and gives that way if the
-// machine has one.
+// nearer learns the machine's addresses through the way that was found. When
+// that way goes beyond this PC's own networks and the machine has an address on
+// one of them, it gives that instead.
 func (d *drive) nearer(via route) route {
-	if onNetworks(localNetworks(), via.host) {
+	local := localNetworks()
+	if onNetworks(local, via.host) { // nothing to wait for
+		go func(m Machine) {
+			ctx, cancel := context.WithTimeout(context.Background(), dialTime)
+			defer cancel()
+			learn(ctx, m, via.host)
+		}(d.m)
 		return via
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), dialTime)
@@ -404,10 +410,9 @@ func (d *drive) nearer(via route) route {
 	}
 	d.hangUp = cancel
 	d.mu.Unlock()
-	found := learn(ctx, d.m, via.host)
-	found = slices.DeleteFunc(found, func(h string) bool { return d.failed[h] })
-	if len(found) > 0 {
-		if r, err := d.answers(found, true); err == nil {
+	near := slices.DeleteFunc(learn(ctx, d.m, via.host), func(h string) bool { return d.failed[h] || !onNetworks(local, h) })
+	if len(near) > 0 {
+		if r, err := d.answers(near, true); err == nil {
 			return r
 		}
 	}

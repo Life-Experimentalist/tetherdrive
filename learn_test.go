@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net/netip"
 	"path/filepath"
 	"slices"
@@ -10,28 +9,37 @@ import (
 )
 
 func TestLearnHomeAddresses(t *testing.T) {
-	wasNets, wasAsk, wasFile := localNetworks, askAddresses, learnedFile
-	defer func() { localNetworks, askAddresses, learnedFile = wasNets, wasAsk, wasFile }()
+	wasNets, wasAsk, wasFile, wasIn := localNetworks, askAddresses, learnedFile, signsIn
+	defer func() { localNetworks, askAddresses, learnedFile, signsIn = wasNets, wasAsk, wasFile, wasIn }()
 	file := filepath.Join(t.TempDir(), "addresses.json")
 	learnedFile = func() string { return file }
 	home := []netip.Prefix{netip.MustParsePrefix("192.168.5.0/24")}
 	localNetworks = func() []netip.Prefix { return home }
-	askAddresses = func(_ context.Context, _ Machine, host string) ([]string, error) {
-		if host == "192.168.5.8" { // another machine has this one
-			return nil, errors.New("host key mismatch")
-		}
-		return []string{"100.64.0.4", "172.17.0.1", "192.168.5.8", "192.168.5.9", "-oProxyCommand=x"}, nil
+	told := []string{"100.70.0.1", "172.17.0.1", "192.168.5.8", "192.168.5.9", "fe80::1", "-oProxyCommand=x"}
+	askAddresses = func(context.Context, Machine, string) ([]string, error) { return told, nil }
+	vpn := true
+	signsIn = func(_ context.Context, _ Machine, host string) bool {
+		return host == "192.168.5.9" || vpn && host == "100.70.0.1" // 192.168.5.8 is another machine
 	}
-	m := Machine{Host: "100.64.0.4", Port: 22}
+	m := Machine{Host: "box.example", Port: 22}
 
-	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, []string{"192.168.5.9"}) {
+	want := []string{"100.70.0.1", "192.168.5.9"}
+	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, want) {
 		t.Fatalf("learned %v", got)
 	}
-	if got := m.hosts(); !slices.Equal(got, []string{"192.168.5.9", "100.64.0.4"}) {
+	vpn = false
+	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, want) {
+		t.Errorf("with the VPN off: %v", got)
+	}
+	if got := m.hosts(); !slices.Equal(got, []string{"192.168.5.9", "box.example", "100.70.0.1"}) {
 		t.Errorf("at home: %v", got)
 	}
 	localNetworks = func() []netip.Prefix { return nil }
-	if got := m.hosts(); !slices.Equal(got, []string{"100.64.0.4"}) {
+	if got := m.hosts(); !slices.Equal(got, []string{"box.example", "100.70.0.1", "192.168.5.9"}) {
 		t.Errorf("away: %v", got)
+	}
+	told = []string{"192.168.5.9"} // the machine left the VPN
+	if got := learn(context.Background(), m, m.Host); !slices.Equal(got, told) {
+		t.Errorf("after it dropped one: %v", got)
 	}
 }

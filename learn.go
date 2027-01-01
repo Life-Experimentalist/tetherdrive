@@ -14,10 +14,11 @@ import (
 	"time"
 )
 
-// A machine's address at home changes when its router says so. While a drive is
-// connected another way, through a VPN say, the machine is asked what addresses
-// it has, and those on this PC's own networks are remembered. They are kept
-// apart from the settings, which stay as the person wrote them.
+// A machine's addresses change, at home and elsewhere. After a drive connects,
+// the machine is asked what addresses it has, and each one that lets this PC in
+// is remembered. It stays while the machine still has it, so a VPN address is
+// kept while that VPN is off here. They are kept apart from the settings, which
+// stay as the person wrote them.
 
 var learnedLock sync.Mutex
 
@@ -69,39 +70,56 @@ var askAddresses = func(ctx context.Context, m Machine, host string) ([]string, 
 	return strings.Fields(string(out)), err
 }
 
-// learn asks the machine through host for its addresses on this PC's networks,
-// and remembers and gives those where the same machine lets us in. Nothing is
-// forgotten when there is none, as happens away from home.
-func learn(ctx context.Context, m Machine, host string) (found []string) {
-	nets := localNetworks()
-	if len(nets) == 0 {
-		return nil
+// signsIn says whether host leads to this machine and lets this PC in. The key
+// known for the machine is what proves it. A test puts its own in.
+var signsIn = func(ctx context.Context, m Machine, host string) bool {
+	look, cancel := context.WithTimeout(ctx, quick)
+	defer cancel()
+	if _, err := knock(look, host, m.Port, true); err != nil {
+		return false // no need to start ssh
 	}
+	_, err := askAddresses(ctx, m, host)
+	return err == nil
+}
+
+// learn asks the machine through host for its addresses, remembers them and
+// gives those it remembers.
+func learn(ctx context.Context, m Machine, host string) (known []string) {
 	told, err := askAddresses(ctx, m, host)
 	if err != nil {
 		return nil
 	}
-	for _, h := range told {
-		if len(found) == 4 || !onNetworks(nets, h) {
-			continue
-		}
-		// Signing in there, with the key known for the machine, proves that the
-		// address leads to it and not to something else that has the same one.
-		if _, err := askAddresses(ctx, m, h); err == nil {
-			found = append(found, h)
-		}
+	// Only IP addresses are taken, and none that means something on one cable
+	// or one machine only.
+	told = slices.DeleteFunc(told, func(h string) bool {
+		ip, err := netip.ParseAddr(h)
+		return err != nil || ip.IsLinkLocalUnicast() || ip.IsLoopback()
+	})
+	told = told[:min(len(told), 32)]
+	in := make([]bool, len(told))
+	var wg sync.WaitGroup
+	for i, h := range told {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			in[i] = signsIn(ctx, m, h)
+		}()
 	}
-	if found == nil {
-		return nil
-	}
+	wg.Wait()
 	learnedLock.Lock()
 	defer learnedLock.Unlock()
 	all := readLearned()
-	if !slices.Equal(all[m.learnedKey()], found) {
-		all[m.learnedKey()] = found
+	had := all[m.learnedKey()]
+	for i, h := range told {
+		if in[i] || slices.Contains(had, h) {
+			known = append(known, h)
+		}
+	}
+	if !slices.Equal(had, known) {
+		all[m.learnedKey()] = known
 		if b, err := json.Marshal(all); err == nil {
 			os.WriteFile(learnedFile(), b, 0o600)
 		}
 	}
-	return found
+	return known
 }
