@@ -18,7 +18,7 @@ The program is `{{exe}}`. It has no console output of its own, so capture it:
 
 Folders on SSH servers appear as Windows drive letters. The settings file is
 `%APPDATA%\Tetherdrive\config.json`: each entry in `machines` has `name`, `host`,
-`user`, `drive_letter`, `folder`, `read_only`, `off` and `agents`. Unknown keys are
+`user`, `drive_letter`, `folder`, `icon`, `read_only`, `off` and `agents`. Unknown keys are
 refused. Changes apply within a few seconds of saving.
 
 | Command | Effect |

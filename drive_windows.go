@@ -172,7 +172,7 @@ func (d *drive) stop() {
 	d.unmount()
 	d.kick()
 	<-d.ended
-	nameLetter(d.m.DriveLetter, "")
+	nameLetter(d.m.DriveLetter, "", "")
 }
 
 func (d *drive) unmount() {
@@ -232,7 +232,7 @@ func (d *drive) run() {
 		if held {
 			most = backTime
 		}
-		nameLetter(d.m.DriveLetter, d.m.Name) // there when the drive appears
+		nameLetter(d.m.DriveLetter, d.m.Name, d.icon(false)) // there when the drive appears
 		err = d.mountOnce(via.host, most)
 		if d.stopping() {
 			return
@@ -651,7 +651,7 @@ func (d *drive) watch(done chan struct{}, most time.Duration) (up bool) {
 	d.mu.Lock()
 	d.up = true
 	d.mu.Unlock()
-	refreshExplorer(d.m.DriveLetter, d.m.Name)
+	refreshExplorer(d.m.DriveLetter, d.m.Name, d.icon(false))
 	d.set(trouble{state: stConnected})
 	go d.keepLearning(done, via.host)
 	for {

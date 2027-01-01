@@ -236,7 +236,7 @@ func (d *drive) leave() {
 	windows.CloseHandle(d.stand.job)
 	d.stand = nil
 	d.letterFree()
-	refreshExplorer(d.m.DriveLetter, "")
+	refreshExplorer(d.m.DriveLetter, "", "")
 }
 
 func (d *drive) startStandIn(note string) (*standIn, error) {
@@ -279,36 +279,52 @@ func (d *drive) startStandIn(note string) (*standIn, error) {
 			break
 		}
 	}
-	refreshExplorer(d.m.DriveLetter, d.m.Name+" (disconnected)")
+	refreshExplorer(d.m.DriveLetter, d.m.Name+" (disconnected)", d.icon(true))
 	return s, nil
 }
 
 var pSHChangeNotify = windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify")
 
-// nameLetter gives Windows the name of the drive at a letter, or takes it back
-// with "". Without one, the sidebar of Explorer can say "Local Disk" although
-// This PC shows the drive's own name.
-func nameLetter(letter, name string) {
-	key := `Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\` + letter + `\DefaultLabel`
-	if name == "" {
-		if err := registry.DeleteKey(registry.CURRENT_USER, key); err != nil && !errors.Is(err, registry.ErrNotExist) {
-			logf("%s: could not take back the name: %v", letter, err)
+// nameLetter gives Windows the name and the icon of the drive at a letter, or
+// takes them back with "". Without a name, the sidebar of Explorer can say
+// "Local Disk" although This PC shows the drive's own name.
+func nameLetter(letter, name, icon string) {
+	key := `Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons\` + letter
+	for sub, value := range map[string]string{`\DefaultLabel`: name, `\DefaultIcon`: icon} {
+		if value == "" {
+			if err := registry.DeleteKey(registry.CURRENT_USER, key+sub); err != nil && !errors.Is(err, registry.ErrNotExist) {
+				logf("%s: could not take back the name or icon: %v", letter, err)
+			}
+			continue
 		}
-		return
-	}
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, key, registry.SET_VALUE)
-	if err == nil {
-		err = k.SetStringValue("", name)
-		k.Close()
-	}
-	if err != nil {
-		logf("%s: could not set the name: %v", letter, err)
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, key+sub, registry.SET_VALUE)
+		if err == nil {
+			err = k.SetStringValue("", value)
+			k.Close()
+		}
+		if err != nil {
+			logf("%s: could not set the name or icon: %v", letter, err)
+		}
 	}
 }
 
+// icon gives the value for DefaultIcon of this drive, grey when it is off the
+// line.
+func (d *drive) icon(grey bool) string {
+	_, state, err := paths()
+	if err == nil {
+		var file string
+		if file, err = iconFile(state, d.m.Icon, grey); err == nil {
+			return file + ",0"
+		}
+	}
+	logf("%s: no icon: %v", d.m.Name, err)
+	return ""
+}
+
 // refreshExplorer names the drive and makes open windows show it as it is now.
-func refreshExplorer(letter, name string) {
-	nameLetter(letter, name)
+func refreshExplorer(letter, name, icon string) {
+	nameLetter(letter, name, icon)
 	const removed, added, updated, pathW = 0x80, 0x100, 0x2000, 0x5
 	root := u16(letter + `:\`)
 	if name == "" {

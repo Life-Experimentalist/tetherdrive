@@ -68,6 +68,13 @@ function Uninstall-Tetherdrive {
     $auto = (Get-ItemProperty $key -ErrorAction SilentlyContinue).Tetherdrive
     if ($auto -and $auto.Trim('"') -eq $exe) { Remove-ItemProperty $key -Name Tetherdrive }
     Remove-Item $exe -Force -ErrorAction SilentlyContinue
+    # Names and icons of drives that a killed copy left behind.
+    $ours = "$env:LOCALAPPDATA\Tetherdrive\icons\*"
+    Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\DriveIcons' -ErrorAction SilentlyContinue | ForEach-Object {
+        $icon = (Get-ItemProperty "$($_.PSPath)\DefaultIcon" -ErrorAction SilentlyContinue).'(default)'
+        if ($icon -like $ours) { Remove-Item "$($_.PSPath)\DefaultIcon", "$($_.PSPath)\DefaultLabel" -ErrorAction SilentlyContinue }
+    }
+    Remove-Item "$env:LOCALAPPDATA\Tetherdrive\icons" -Recurse -Force -ErrorAction SilentlyContinue
     if ((Test-Path $Dir) -and -not (Get-ChildItem $Dir -Force)) { Remove-Item $Dir }
     if ((Get-WinFsp).SetByTetherdrive -eq 1) {
         Write-Host 'Taking back the WinFsp setting (Windows will ask for permission)'

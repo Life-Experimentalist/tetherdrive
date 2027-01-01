@@ -298,6 +298,7 @@ type form struct {
 	base   Machine
 	text   map[string]string
 	letter string
+	icon   string // "" is the usual one
 
 	readOnly, agents, write bool
 	failed                  string
@@ -310,7 +311,7 @@ const (
 )
 
 func newForm(m Machine, old string) *form {
-	f := &form{old: old, base: m, letter: m.DriveLetter, readOnly: m.ReadOnly, agents: m.Agents.Enabled, write: m.Agents.Write}
+	f := &form{old: old, base: m, letter: m.DriveLetter, icon: m.Icon, readOnly: m.ReadOnly, agents: m.Agents.Enabled, write: m.Agents.Write}
 	port := ""
 	if m.Port != 0 && m.Port != 22 {
 		port = strconv.Itoa(m.Port)
@@ -355,7 +356,7 @@ func (f *form) machine() Machine {
 		}
 		m.Port = n
 	}
-	m.DriveLetter, m.ReadOnly = f.letter, f.readOnly
+	m.DriveLetter, m.ReadOnly, m.Icon = f.letter, f.readOnly, f.icon
 	folders := f.base.Agents.Folders // kept as they are unless the text was changed
 	if f.text[fShared] != shared(f.base) {
 		folders = split(at(fShared), ";")
@@ -372,6 +373,8 @@ type formData struct {
 	remove  func()
 	browse  func()
 	pick    func(letter string)
+	setIcon func(icon string)
+	ownIcon func()
 	flip    func(*bool)
 }
 
@@ -422,6 +425,25 @@ func (p *page) form(d formData) {
 		})
 	}
 	p.y += float64((len(choices)+across-1)/across)*34 + 16
+
+	if f.letter != "" {
+		p.add(part{kind: kText, b: box{margin, p.y, inner, 18}, text: "Icon of the drive", font: fSmall, faint: true})
+		p.y += 22
+		own := !slices.Contains(iconNames, f.icon) && f.icon != ""
+		for i, name := range append(slices.Clone(iconNames), "own") {
+			on, act := name == f.icon || i == 0 && f.icon == "", func() { d.setIcon(name) }
+			text := capital(name)
+			if name == "own" {
+				on, act, text = own, d.ownIcon, "Own..."
+			}
+			const wide = (inner + 4) / 5
+			p.add(part{
+				id: "icon " + name, kind: kChip, text: text, font: fSmall, on: on,
+				b: box{margin + float64(i)*wide, p.y, wide - 4, 30}, act: act,
+			})
+		}
+		p.y += 34 + 16
+	}
 
 	p.toggle("readonly", "Read only", "The server refuses every write.", f.readOnly, func() { d.flip(&f.readOnly) })
 	p.toggle("agents", "AI agents may read", "Only the folders you list below.", f.agents, func() { d.flip(&f.agents) })

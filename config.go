@@ -28,6 +28,7 @@ type Machine struct {
 	Folder      string   `json:"folder"`
 	DriveLetter string   `json:"drive_letter,omitempty"`
 	ReadOnly    bool     `json:"read_only,omitempty"`
+	Icon        string   `json:"icon,omitempty"` // of the drive; see iconNames
 	SFTPServer  string   `json:"sftp_server,omitempty"`
 	Options     []string `json:"options,omitempty"` // extra sshfs options
 	Agents      Agents   `json:"agents"`
@@ -99,6 +100,8 @@ func parseConfig(b []byte) (Config, error) {
 			return c, fmt.Errorf("%s: the port is out of range", m.Name)
 		case !serverRe.MatchString(m.SFTPServer):
 			return c, fmt.Errorf("%s: sftp_server must be a plain absolute path", m.Name)
+		case !validIcon(m.Icon):
+			return c, fmt.Errorf("%s: icon must be %s or the full path of an .ico file", m.Name, strings.Join(iconNames, ", "))
 		case !path.IsAbs(m.Folder):
 			return c, fmt.Errorf("%s: folder must start with /", m.Name)
 		case m.DriveLetter != "" && !letterRe.MatchString(m.DriveLetter):

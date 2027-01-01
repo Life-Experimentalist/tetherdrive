@@ -346,37 +346,55 @@ func warn(text string) {
 		windows.MB_OK|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 }
 
-// makeIcon draws a state as the panel does, at the size of the icons by the clock.
-func makeIcon(state int) uintptr {
-	const smallIcon = 49
-	got, _, _ := pGetSystemMetrics.Call(smallIcon)
-	n := max(int(got), 16)
-	const units = 14.0
+// iconPixels draws the icon by the clock at n by n, as BGRA: a server as on the
+// drives, with a badge that marks the state as the panel does. A server that is
+// off is grey and has no badge.
+func iconPixels(state, n int) []byte {
+	const units = 16.0
 	c := newCanvas(float64(n) / units)
 	defer c.free()
 	c.size(n, n)
 	t := theme{card: 0xffffff, good: 0x1e9e43, warn: 0xd98a00, bad: 0xd2322d, track: 0x9a9a9a}
-	whole := box{0, 0, units, units}
-	edge := c.rounded(whole, units/2)
-	fill := map[int]rgb{stConnected: t.good, stConnecting: t.warn, stProblem: t.bad, stOff: t.track}[state]
-	c.fill(whole, 0, fill) // so the smooth edge does not mix with black
+	body, edge, slot := rgb(0x3f6688), rgb(0xd5e6f5), rgb(0xffffff)
+	if state == stOff {
+		body, edge = 0x6e6e6e, 0xc8c8c8
+	}
+	c.fill(box{0, 0, units, units}, 0, edge) // so the smooth edge does not mix with black
+	bars := []box{{0, 0.5, 16, 6.5}, {0, 9, 16, 6.5}}
+	for _, b := range bars {
+		c.fill(box{b.x + 1, b.y + 1, b.w - 2, b.h - 2}, 1, body)
+		c.fill(box{b.x + 3, b.y + 2.5, 5, 1.5}, 0.75, slot)
+	}
+	badge := box{7, 7, 9, 9}
+	top, bottom := c.rounded(bars[0], 2), c.rounded(bars[1], 2)
+	shape := func(x, y float64) float64 { return min(top(x, y), bottom(x, y)) }
 	if state != stOff {
-		status(c, t, whole, state)
-	} else {
-		width := 2.4 * c.scale
-		edge = func(x, y float64) float64 {
-			d := c.rounded(whole, units/2)(x, y)
-			return max(d, -d-width)
-		}
+		gap := c.rounded(box{badge.x - 1, badge.y - 1, badge.w + 2, badge.h + 2}, badge.w/2+1)
+		dot, rest := c.rounded(badge, badge.w/2), shape
+		shape = func(x, y float64) float64 { return min(dot(x, y), max(rest(x, y), -gap(x, y))) }
+		// The marks are made for a circle of 14, so draw it at that size, smaller.
+		full, small := c.scale, badge.w/14
+		c.scale *= small
+		status(c, t, box{badge.x / small, badge.y / small, 14, 14}, state)
+		c.scale = full
 	}
 	pGdiFlush.Call()
 	for y := range n {
 		for x := range n {
-			c.px[(y*n+x)*4+3] = byte(255 * min(max(0.5-edge(float64(x)+0.5, float64(y)+0.5), 0), 1))
+			c.px[(y*n+x)*4+3] = byte(255 * min(max(0.5-shape(float64(x)+0.5, float64(y)+0.5), 0), 1))
 		}
 	}
+	return slices.Clone(c.px[:n*n*4])
+}
+
+// makeIcon gives the icon of a state at the size of the icons by the clock.
+func makeIcon(state int) uintptr {
+	const smallIcon = 49
+	got, _, _ := pGetSystemMetrics.Call(smallIcon)
+	n := max(int(got), 16)
+	px := iconPixels(state, n)
 	mask := make([]byte, n*n/8+n*2)
-	color, _, _ := pCreateBitmap.Call(uintptr(n), uintptr(n), 1, 32, uintptr(unsafe.Pointer(&c.px[0])))
+	color, _, _ := pCreateBitmap.Call(uintptr(n), uintptr(n), 1, 32, uintptr(unsafe.Pointer(&px[0])))
 	bits, _, _ := pCreateBitmap.Call(uintptr(n), uintptr(n), 1, 1, uintptr(unsafe.Pointer(&mask[0])))
 	ii := iconInfo{IsIcon: 1, Mask: bits, Color: color}
 	h, _, _ := pCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
@@ -626,8 +644,23 @@ func (t *tray) formData(p *panel) formData {
 	self.Name = f.old
 	return formData{
 		f: f, letters: letterChoices(cfg, self, letterTaken),
-		back: p.back,
-		pick: func(l string) { f.letter = l; p.refresh() },
+		back:    p.back,
+		pick:    func(l string) { f.letter = l; p.refresh() },
+		setIcon: func(name string) { f.icon = name; p.refresh() },
+		ownIcon: func() {
+			file := p.pickFile("Choose an .ico file", "")
+			if file == "" {
+				return
+			}
+			kept, err := keepIcon(t.stateDir, file)
+			if err != nil {
+				f.failed = "That icon could not be used: " + err.Error() + "."
+				p.scroll = 0
+			} else {
+				f.icon, f.failed = kept, ""
+			}
+			p.refresh()
+		},
 		flip: func(b *bool) { *b = !*b; p.refresh() },
 		browse: func() {
 			if file := p.pickFile("Choose the private key", f.text[fKey]); file != "" {

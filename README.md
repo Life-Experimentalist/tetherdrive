@@ -61,7 +61,7 @@ From version 0.6.0, `tetherdrive skill` writes [a skill](skills/tetherdrive/SKIL
 
 ## The panel
 
-Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, read only and agent access, or to remove it. **+** adds one. **Disconnect all** removes every drive at once and ends its `ssh` processes, and AI agents are refused too, while the icon stays. **Reconnect now** brings them back, or pick 30 minutes, 1 hour or 3 hours and they come back by themselves. It stays that way through a restart.
+Clicking the tray icon opens a small panel with every machine, its state and a switch for it. Click a machine to change its name, addresses, sign-in, folder, drive letter, icon, read only and agent access, or to remove it. **+** adds one. **Disconnect all** removes every drive at once and ends its `ssh` processes, and AI agents are refused too, while the icon stays. **Reconnect now** brings them back, or pick 30 minutes, 1 hour or 3 hours and they come back by themselves. It stays that way through a restart.
 
 Nothing opens or pops up by itself. Notes by the clock only answer something you just did. The gear has **Start with Windows**, the settings file, the log folder and **Quit**. The panel follows the light or dark setting of Windows and can be used with the keyboard alone.
 
@@ -123,6 +123,7 @@ The panel changes these for you. They are kept in `%APPDATA%\Tetherdrive\config.
 | `key_file` | Private key. The key stays where it is, Tetherdrive only passes its path to SSH | SSH's own default keys |
 | `folder` | The folder that becomes the drive | `/` |
 | `drive_letter` | D to Z | no drive, agents only |
+| `icon` | Icon of the drive: `server`, `board`, `desktop`, `laptop`, or the full path of an `.ico` file. Grey while disconnected | `server` |
 | `read_only` | The server refuses every write | false |
 | `sftp_server` | Path of the SFTP program on the machine, used for read only drives and for agents | `/usr/lib/openssh/sftp-server` (Debian, Ubuntu). Fedora has `/usr/libexec/openssh/sftp-server` |
 | `options` | More options for sshfs, such as `"compression=yes"` | none |
