@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.ico binary
+
+# Piped into sh on other machines: must never gain carriage returns.
+docs/share.sh text eol=lf
