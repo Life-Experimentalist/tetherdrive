@@ -470,6 +470,8 @@ function scrolled() {
   const a = shotList[sections[i].dataset.shot], b = shotList[sections[i + 1].dataset.shot];
   for (const key of ['yaw', 'pitch', 'reach', 'dim', 'files', 'x', 'y']) aim[key] = THREE.MathUtils.lerp(a[key], b[key], k);
   aim.look.fromArray(a.look).lerp(new THREE.Vector3().fromArray(b.look), k);
+  // Where the first screen is taller than the window, its picture scrolls with it, so the buttons stay under it.
+  if (i === 0 && innerWidth > 900 && innerHeight <= 1000) aim.y -= scrollY / innerHeight * (1 - k);
 }
 
 let width = 0, height = 0, distance = 20;
@@ -484,6 +486,11 @@ function resize() {
   const share = narrow ? 1 : .55;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   distance = Math.max(9.4 / (2 * tan * camera.aspect * share), narrow ? 5 / (2 * tan * .42) : 6.6 / (2 * tan));
+  // On a wide, short screen the words reach far down: the first picture gets smaller and lower to stay clear of them.
+  const words = document.querySelector('.hero .under').getBoundingClientRect().bottom + scrollY;
+  const top = words / height, size = 4.35 / (distance * 2 * tan), room = Math.max(.93 - top, .25);
+  shotList.hero.reach = .86 * (narrow ? 1 : Math.max(1, size / room));
+  shotList.hero.y = narrow ? .185 : Math.max(.185, top + Math.min(size, room) / 2 - .5);
   scrolled();
 }
 

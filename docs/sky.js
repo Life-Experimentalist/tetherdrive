@@ -386,6 +386,6 @@
   // If the 3D picture cannot start, the page carries on without it.
   addEventListener('nogl', () => { root.classList.remove('gl'); document.getElementById('sky').replaceChildren(); });
   if (root.classList.contains('gl')) {
-    import('./picture.js?v=5').catch(e => { console.warn('The 3D picture could not start', e); dispatchEvent(new Event('nogl')); });
+    import('./picture.js?v=8').catch(e => { console.warn('The 3D picture could not start', e); dispatchEvent(new Event('nogl')); });
   }
 })();
