@@ -13,7 +13,7 @@ const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPre
 renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth <= 900 ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); dispatchEvent(new Event('nogl')); });
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); dead = true; playing = false; dispatchEvent(new Event('nogl')); });
 sky.append(renderer.domElement);
 
 const scene = new THREE.Scene();

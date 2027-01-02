@@ -169,7 +169,9 @@
       if (!on && timer) { clearInterval(timer); timer = 0; meteor = null; }
     };
     make(); draw(now(), false);
-    addEventListener('resize', () => { make(); draw(now(), false); });
+    // A phone's address bar hiding also fires resize. Only a change of width builds a new sky.
+    let wide = innerWidth;
+    addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; make(); } else { w = c.width = innerWidth; h = c.height = innerHeight; } draw(now(), false); });
     addEventListener('tdsky', run); addEventListener('motion', run);
     run();
   })();
@@ -384,6 +386,6 @@
   // If the 3D picture cannot start, the page carries on without it.
   addEventListener('nogl', () => { root.classList.remove('gl'); document.getElementById('sky').replaceChildren(); });
   if (root.classList.contains('gl')) {
-    import('./picture.js?v=4').catch(e => { console.warn('The 3D picture could not start', e); dispatchEvent(new Event('nogl')); });
+    import('./picture.js?v=5').catch(e => { console.warn('The 3D picture could not start', e); dispatchEvent(new Event('nogl')); });
   }
 })();
