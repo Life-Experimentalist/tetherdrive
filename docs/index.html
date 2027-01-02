@@ -61,7 +61,7 @@ canvas.stars{position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-ev
 /* A fine grain over everything, so flat colours do not band. */
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;opacity:var(--grain);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
 /* Things lift off the page and cast a shadow away from the sun or the moon. --sx and --sy are set for each one by the page script. */
-.cmd,pre,.pick button,.acts button,.shots img{box-shadow:var(--sx,0px) var(--sy,10px) 28px var(--shade)}
+.cmd,pre,.acts button,.shots img{box-shadow:var(--sx,0px) var(--sy,10px) 28px var(--shade)}
 
 .wrap{width:min(1180px,100% - 40px);margin-inline:auto}
 h1,h2{text-wrap:balance;font-weight:750;letter-spacing:-.022em;line-height:1.08}
@@ -95,8 +95,8 @@ section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-
 .cmd{display:flex;align-items:stretch;background:var(--glass);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 /* The first screen: words centred on top, the picture under them, its controls at the foot. */
 .hero{align-items:stretch;padding:92px 0 22px}
-/* A short, wide screen has no room for the picture and the machine buttons both, so the buttons drop below it. */
-@media (min-width:901px) and (max-height:1000px){html.gl .hero{min-height:calc(100svh + 150px)}}
+/* A short, wide screen has no room for the picture and the strip under it, so the strip drops below the fold. */
+@media (min-width:901px) and (max-height:760px){html.gl .hero{min-height:calc(100svh + 150px)}}
 .hero .wrap,.hero .copy{display:flex;flex-direction:column;align-items:center;text-align:center}
 .hero .copy{width:100%;flex:1}
 .hero h1{font-size:clamp(2.4rem,5vw,4.4rem)}
@@ -113,13 +113,8 @@ html:not(.gl) .hero .console{margin-top:34px}
 .cmd button{background:var(--yellow);color:var(--ink);font-weight:800;padding:0 18px;flex:none}
 .under{margin-top:14px;font-size:.95rem}
 
-/* Which machine the other end is. One row of buttons in the first screen, a list further down. */
+/* Which machines can be at the other end: a list further down. The ones in the picture right now are marked. */
 svg.g{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.pick{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.pick button{display:inline-flex;align-items:center;gap:7px;background:var(--glass);color:var(--white);border:1px solid var(--line);border-radius:999px;padding:6px 14px 6px 11px;font-weight:650;font-size:.92rem}
-.pick button:hover{border-color:var(--white)}
-[aria-pressed=true]{background:var(--yellow)!important;border-color:var(--yellow)!important;color:var(--ink)!important}
-.pick-note{flex-basis:100%;text-align:center;font-size:.92rem;min-height:1.6em;max-width:none;margin-top:-2px}
 
 /* The live readout of the drive in the picture, and the things you can do to it. */
 .console{margin-top:34px;padding-top:20px;border-top:1px solid var(--line)}
@@ -138,12 +133,11 @@ svg.g{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-widt
 .kinds li{border-top:1px solid var(--line)}
 .kinds button{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;background:none;color:inherit;padding:14px 10px;border-radius:8px}
 .kinds button:hover{background:var(--glass)}
+.kinds button[data-shown]{background:var(--glass);box-shadow:inset 3px 0 0 var(--yellow)}
 .kinds svg.g{width:26px;height:26px;margin-top:2px}
 .kinds b{font-weight:800}
 .kinds .soft{display:block;font-size:.97rem}
 .badge{font-style:normal;font-size:.76rem;font-weight:800;letter-spacing:.02em;margin-left:8px;padding:1px 8px;border-radius:999px;border:1px solid var(--edge);color:var(--mist);white-space:nowrap}
-[aria-pressed=true] .soft{color:var(--ink)}
-[aria-pressed=true] .badge{border-color:var(--ink);color:var(--ink)}
 .fine{margin-top:18px;font-size:.95rem}
 
 .paths ul{list-style:none;margin-top:32px}
@@ -220,7 +214,7 @@ footer .sky-line{flex-basis:100%;color:var(--mist);max-width:none}
 <section class="hero" data-shot="hero">
   <div class="wrap">
     <div class="copy">
-      <h1>Your <span id="noun">server</span> is now drive <span id="letter">S:</span></h1>
+      <h1>Your other machines are now drives</h1>
       <p class="lead">Tetherdrive puts a folder from any SSH machine into This PC. Every program on your computer can open it. Nothing is installed on the other machine; only an SSH server has to be running there.</p>
       <div class="cmd">
         <code id="line">irm https://<wbr>tetherdrive.<wbr>vkrishna04.me<wbr>/install.ps1 | iex</code>
@@ -228,16 +222,7 @@ footer .sky-line{flex-basis:100%;color:var(--mist);max-width:none}
       </div>
       <p class="under soft">Paste into PowerShell on Windows 10 or 11. Or <a href="https://github.com/Life-Experimentalist/tetherdrive/releases/latest">download the program</a>.</p>
       <div class="console">
-        <div class="pick" role="group" aria-label="What the other machine is">
-          <button type="button" data-machine="server"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="server"></svg>Server</button>
-          <button type="button" data-machine="pi"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="pi"></svg>Raspberry Pi</button>
-          <button type="button" data-machine="nas"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="nas"></svg>NAS</button>
-          <button type="button" data-machine="laptop"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="laptop"></svg>Laptop</button>
-          <button type="button" data-machine="phone"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="phone"></svg>Phone</button>
-          <button type="button" data-machine="esp32"><svg class="g" viewBox="0 0 24 24" aria-hidden="true" data-glyph="esp32"></svg>ESP32</button>
-        </div>
-        <p class="pick-note soft" id="tried"></p>
-        <div role="status"><span class="name">Home server (S:)</span><span class="state">Connected through home Wi-Fi</span></div>
+        <div role="status"><span class="name">Your drives</span><span class="state">Connected through home Wi-Fi</span></div>
         <div class="acts">
           <button type="button" data-act="home">Leave home</button>
           <button type="button" data-act="cable">Pull the cable</button>
@@ -272,7 +257,7 @@ footer .sky-line{flex-basis:100%;color:var(--mist);max-width:none}
         <div><dt>The VPN when you are away</dt><dd>Addresses on a VPN this PC has are kept too. One that is switched off is tried again once it is back.</dd></div>
       </dl>
       <div class="console">
-        <div><span class="name">Home server (S:)</span><span class="state">Connected through home Wi-Fi</span></div>
+        <div><span class="name">Your drives</span><span class="state">Connected through home Wi-Fi</span></div>
         <div class="acts"><button type="button" data-act="home">Leave home</button></div>
       </div>
     </div>
@@ -289,7 +274,7 @@ footer .sky-line{flex-basis:100%;color:var(--mist);max-width:none}
         <div><dt>Quiet when you need quiet</dt><dd>Nothing pops up on its own. Disconnect all takes every drive down, shuts AI agents out too, and can reconnect after 30 minutes, 1 hour or 3 hours.</dd></div>
       </dl>
       <div class="console">
-        <div><span class="name">Home server (S:)</span><span class="state">Connected through home Wi-Fi</span></div>
+        <div><span class="name">Your drives</span><span class="state">Connected through home Wi-Fi</span></div>
         <div class="acts"><button type="button" data-act="cable">Pull the cable</button></div>
       </div>
     </div>
@@ -416,21 +401,19 @@ whoami</pre>
   let away = false, cut = false, timers = [];
   // What can be at the other end: a name, a drive letter, and a small picture (24 by 24, drawn with lines).
   const machines = window.MACHINES = [
-    {id: 'server', name: 'Home server', noun: 'server', letter: 'S', on: 'the server', note: 'Tried: Linux servers.',
+    {id: 'server', name: 'Home server', letter: 'S', on: 'the server',
       glyph: 'M4 4h16v6H4z M4 14h16v6H4z M7.500 7h.01 M7.500 17h.01'},
-    {id: 'pi', name: 'Raspberry Pi', noun: 'Raspberry Pi', letter: 'R', on: 'the Pi', note: 'Partly tried: a Debian arm64 board, not Raspberry Pi OS itself.',
+    {id: 'pi', name: 'Raspberry Pi', letter: 'R', on: 'the Pi',
       glyph: 'M3 7h18v10H3z M7 10h4v4H7z M14 10h4 M14 14h4 M6 4v3 M9 4v3 M12 4v3'},
-    {id: 'nas', name: 'NAS', noun: 'NAS', letter: 'N', on: 'the NAS', note: 'Not tried. SSH must be on, and some NAS systems limit SFTP.',
+    {id: 'nas', name: 'NAS', letter: 'N', on: 'the NAS',
       glyph: 'M4 4h16v16H4z M7.500 8v8 M10.500 8v8 M13.500 8v8 M16.500 8v8'},
-    {id: 'laptop', name: 'Laptop', noun: 'laptop', letter: 'L', on: 'the laptop', note: 'Partly tried: Linux yes, macOS and Windows not yet.',
+    {id: 'laptop', name: 'Laptop', letter: 'L', on: 'the laptop',
       glyph: 'M5 5h14v10H5z M2 19h20'},
-    {id: 'phone', name: 'Phone', noun: 'phone', letter: 'P', on: 'the phone', note: 'Not tried. Needs Termux with openssh. Not an iPhone.',
+    {id: 'phone', name: 'Phone', letter: 'P', on: 'the phone',
       glyph: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1z M11 18h2'},
-    {id: 'esp32', name: 'ESP32', noun: 'ESP32', letter: 'E', on: 'the board', note: 'Not tried, a long shot. Needs firmware with an SFTP server.',
+    {id: 'esp32', name: 'ESP32', letter: 'E', on: 'the board',
       glyph: 'M7 7h10v10H7z M10 10h4v4h-4z M9.500 3v4 M14.500 3v4 M9.500 17v4 M14.500 17v4 M3 9.500h4 M3 14.500h4 M17 9.500h4 M17 14.500h4'}
   ];
-  let machine = machines[0];
-  document.body.dataset.machine = machine.id;
   for (const svg of document.querySelectorAll('[data-glyph]')) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', machines.find(m => m.id === svg.dataset.glyph).glyph);
@@ -438,8 +421,7 @@ whoami</pre>
   }
   const says = {wifi: 'Connected through home Wi-Fi', vpn: 'Connected through the VPN', wait: 'Not answering', gone: 'Holds a note and refuses saves', back: 'Connecting...'};
   const show = () => {
-    const link = document.body.dataset.link, id = `${machine.name}${link === 'gone' ? ' (disconnected)' : ''} (${machine.letter}:)`;
-    for (const e of document.querySelectorAll('.console .name')) e.textContent = id;
+    const link = document.body.dataset.link;
     for (const e of document.querySelectorAll('.console .state')) e.textContent = says[link];
     for (const b of document.querySelectorAll('[data-act=home]')) { b.textContent = away ? 'Come home' : 'Leave home'; b.disabled = cut; }
     for (const b of document.querySelectorAll('[data-act=cable]')) b.textContent = cut ? 'Plug it back in' : 'Pull the cable';
@@ -449,15 +431,12 @@ whoami</pre>
     show();
     dispatchEvent(new CustomEvent('drive', {detail: next}));
   };
+  // The list of kinds marks the ones in the picture. The picture says which they are as it swaps them.
+  const mark = ids => { for (const b of document.querySelectorAll('button[data-machine]')) b.toggleAttribute('data-shown', ids.includes(b.dataset.machine)); };
+  addEventListener('onscreen', e => mark(e.detail));
   const choose = id => {
-    machine = machines.find(m => m.id === id);
-    document.body.dataset.machine = id;
-    document.getElementById('noun').textContent = machine.noun;
-    document.getElementById('letter').textContent = machine.letter + ':';
-    document.getElementById('tried').textContent = machine.note;
-    for (const e of document.querySelectorAll('[data-letter]')) e.textContent = machine.letter + ':\\';
-    for (const b of document.querySelectorAll('button[data-machine]')) b.setAttribute('aria-pressed', b.dataset.machine === id);
-    show();
+    // Without the picture there is nothing to put it in, so the list only marks the one chosen.
+    if (!document.documentElement.classList.contains('gl')) mark([id]);
     dispatchEvent(new CustomEvent('machine', {detail: id}));
   };
   const after = (ms, f) => timers.push(setTimeout(f, ms));
@@ -486,7 +465,7 @@ whoami</pre>
       setTimeout(() => copy.textContent = 'Copy', 2000);
     };
   }
-  choose('server');
+  show();
 
   const shots = document.getElementById('shots');
   shots.addEventListener('pointermove', e => {
@@ -499,6 +478,6 @@ whoami</pre>
   shots.addEventListener('pointerleave', () => { shots.style.removeProperty('--ry'); shots.style.removeProperty('--rx'); });
 })();
 </script>
-<script src="sky.js?v=6"></script>
+<script src="sky.js?v=9"></script>
 </body>
 </html>

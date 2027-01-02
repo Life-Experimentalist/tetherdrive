@@ -1,7 +1,8 @@
-// The picture behind the page: a diagram of this PC, the other machine and the two
-// routes between them, laid out on a floor. The camera moves as you scroll; the drive's
-// state comes from the page as "drive" events, and which machine the other end is (a
-// server, a Pi, a phone...) as "machine" events, from the list in the page.
+// The picture behind the page: this PC at the back, the machines it reaches in a row in
+// front (a server, a Pi, a phone...), and the two routes between them, laid out on a floor.
+// Every few seconds one of the machines is swapped for another kind. The camera moves as you
+// scroll; the drives' state comes from the page as "drive" events, and a "machine" event
+// asks for one kind to be shown. This file answers with an "onscreen" event listing them.
 // The stars, clouds and the sun or moon are drawn by sky.js. This file only takes its
 // light from them: the shadows fall away from wherever the sun or moon is on the screen,
 // long and warm in the evening, short and blue at noon, faint under the moon.
@@ -29,7 +30,7 @@ sun.shadow.mapSize.setScalar(innerWidth <= 900 ? 1024 : 2048);
 Object.assign(sun.shadow.camera, {left: -8, right: 8, top: 6, bottom: -6, near: 1, far: 50});
 sun.shadow.bias = -.0005;
 sun.shadow.normalBias = .03;
-sun.target.position.set(0, .4, 0);
+sun.target.position.set(0, .4, -.4);
 scene.add(sun, sun.target);
 
 // ---- drawing on canvases, for textures ----
@@ -90,12 +91,13 @@ function slab(w, h, d, r, material) {
   return mesh;
 }
 // A flat zone on the floor with a thin edge, one for each end of the diagram.
-function plate(x, w, d) {
+function plate(x, w, d, z = 0) {
   const shape = outline(w, d, .22);
   const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape, 8), new THREE.MeshBasicMaterial({color: 0x13283a, transparent: true, opacity: .55, depthWrite: false}));
   const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(shape.getPoints(8)), new THREE.LineBasicMaterial({color: MIST, transparent: true, opacity: .4}));
   plates.push([fill.material, edge.material]);
-  for (const part of [fill, edge]) { part.rotation.x = -Math.PI / 2; part.position.x = x; scene.add(part); }
+  for (const part of [fill, edge]) { part.rotation.x = -Math.PI / 2; part.position.set(x, 0, z); scene.add(part); }
+  return [fill, edge];
 }
 // A name that always faces the reader.
 function label(text, height = .36, mark = false) {
@@ -110,6 +112,7 @@ function label(text, height = .36, mark = false) {
   s.renderOrder = 2;
   scene.add(s);
   labels.push(art);
+  s.userData.art = art;
   return s;
 }
 
@@ -123,26 +126,27 @@ floor.material.onBeforeCompile = shader => {
     .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(5.0, 8.0, length(vec2(vFloor.x * .8, vFloor.y * 1.25)));');
 };
 floor.rotation.x = -Math.PI / 2;
-floor.position.y = .003;
+floor.position.set(0, .003, -.4);
 floor.receiveShadow = true;
 floor.renderOrder = 1;
 scene.add(floor);
-// A soft dark patch under each end, so nothing looks like it floats even when the light is faint.
-const patches = [-3.15, 3.15].map(x => {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.8), new THREE.MeshBasicMaterial({map: glow, color: 0x0c1226, transparent: true, opacity: .34, depthWrite: false}));
+// A soft dark patch under each machine, so nothing looks like it floats even when the light is faint.
+const patches = [];
+function patch(w, d) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({map: glow, color: 0x0c1226, transparent: true, opacity: .34, depthWrite: false}));
   m.rotation.x = -Math.PI / 2;
-  m.position.set(x, .006, -.05);
   m.renderOrder = 1;
   scene.add(m);
+  patches.push(m);
   return m;
-});
+}
 
-// ---- this PC ----
+// ---- this PC, at the back ----
 
-// The machine at the other end, from the list the page keeps. Each has a name, a
-// drive letter, what "on the ..." reads as, and a glyph (SVG path data, 24 by 24).
+// The kinds of machine the page lists. Each has a name, a drive letter, what "on the ..."
+// reads as, and a glyph (SVG path data, 24 by 24).
 const MACHINES = window.MACHINES;
-let machine = MACHINES.find(m => m.id === document.body.dataset.machine) || MACHINES[0];
+const kind = id => MACHINES.find(m => m.id === id);
 // A glyph drawn in a square of size px at x, y.
 function glyph(g, d, x, y, size, colour, width = 1.8) {
   g.save();
@@ -155,25 +159,37 @@ function glyph(g, d, x, y, size, colour, width = 1.8) {
 let link = document.body.dataset.link;
 const stateColour = () => link === 'wifi' || link === 'vpn' ? '#3dd68c' : '#ffd400';
 
-plate(-3.15, 2.7, 2.3);
+// This PC stands at the back, the machines it reaches in a row in front, the routes between.
+// A wide screen has room for three machines, a phone for two.
+const PC_Z = -2.9, ROW_Z = 2, HUB_Z = .35, RUN = [-1.4, -.3];
+const ROWS = {3: [-2.9, 0, 2.9], 2: [-1.6, 1.6]};
+const slots = [];
+const fills = {server: .34, pi: .61, nas: .78, laptop: .45, phone: .27, esp32: .08};
+
+plate(0, 2.7, 2.3, PC_Z);
+patch(3.4, 2.8).position.set(0, .006, PC_Z - .05);
 const pc = new THREE.Group();
+// The drives in This PC: the local disk, then one for each machine in the picture.
 const screenArt = surface(640, 420, g => {
   g.fillStyle = '#0f1b28'; g.fillRect(0, 0, 640, 420);
-  g.fillStyle = '#fff'; g.font = font(750, 40); g.fillText('This PC', 34, 66);
+  g.fillStyle = '#fff'; g.font = font(750, 34); g.fillText('This PC', 30, 48);
   const drive = (y, name, note, fill, colour, mark) => {
-    g.fillStyle = '#ffffff14'; round(g, 24, y, 592, 134, 14); g.fill();
-    g.fillStyle = colour; round(g, 48, y + 36, 62, 62, 12); g.fill();
-    if (mark) glyph(g, mark, 59, y + 47, 40, '#080d14', 2);
-    g.fillStyle = '#fff'; g.font = font(700, 30); g.fillText(name, 134, y + 52, 470);
-    g.fillStyle = '#ffffff30'; g.fillRect(134, y + 68, 456, 14);
-    g.fillStyle = colour; g.fillRect(134, y + 68, 456 * fill, 14);
-    g.fillStyle = '#b6c6d6'; g.font = font(500, 25); g.fillText(note, 134, y + 114);
+    g.fillStyle = '#ffffff14'; round(g, 24, y, 592, 78, 12); g.fill();
+    g.fillStyle = colour; round(g, 40, y + 13, 52, 52, 10); g.fill();
+    if (mark) glyph(g, mark, 46, y + 19, 40, '#080d14', 2);
+    g.fillStyle = '#fff'; g.font = font(700, 27); g.fillText(name, 108, y + 32, 490);
+    g.fillStyle = '#ffffff30'; g.fillRect(108, y + 42, 488, 10);
+    g.fillStyle = colour; g.fillRect(108, y + 42, 488 * fill, 10);
+    g.fillStyle = '#b6c6d6'; g.font = font(500, 21); g.fillText(note, 108, y + 70, 490);
   };
-  drive(96, 'Local Disk (C:)', 'On this computer', .58, '#4cc2ff');
+  drive(68, 'Local Disk (C:)', 'On this computer', .58, '#4cc2ff');
   const gone = link === 'gone';
-  drive(250, `${machine.name}${gone ? ' (disconnected)' : ''} (${machine.letter}:)`,
-    {wifi: `On ${machine.on}, over home Wi-Fi`, vpn: `On ${machine.on}, over the VPN`, wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
-    gone ? 0 : .34, stateColour(), machine.glyph);
+  slots.filter(s => s.active && s.id).forEach((s, i) => {
+    const m = kind(s.id);
+    drive(154 + i * 86, `${m.name}${gone ? ' (disconnected)' : ''} (${m.letter}:)`,
+      {wifi: `On ${m.on}, over home Wi-Fi`, vpn: `On ${m.on}, over the VPN`, wait: 'Not answering', back: 'Connecting...', gone: 'Saving is refused'}[link],
+      gone ? 0 : fills[m.id], stateColour(), m.glyph);
+  });
 });
 const monitor = slab(2.3, 1.56, .12, .09, solid(0x2c435a));
 monitor.position.y = 1.2;
@@ -185,14 +201,11 @@ const foot = slab(.9, .55, .07, .1, solid(0x52708c));
 foot.rotation.x = -Math.PI / 2;
 foot.position.set(0, .04, 0);
 pc.add(monitor, screen, neck, foot);
-pc.position.set(-3.15, 0, -.1);
-pc.rotation.y = .2;
+pc.position.set(0, 0, PC_Z);
 scene.add(pc);
-label('This PC').position.set(-3.15, .05, 1.55);
 
-// ---- the other machine: a small model of each kind, one shown at a time ----
+// ---- the other machines: a small model of each kind ----
 
-plate(3.15, 2.5, 2.3);
 const models = {};
 const SILVER = 0xb6c6d6, BODY = 0x2c435a, PLINTH = 0x22384e, BOARD = 0x1d7a5c, BLACK = 0x0b0f14;
 // A slab lying on the floor: w wide, d deep, h high, its middle at x, y, z.
@@ -221,9 +234,7 @@ function lamp(group, lights, x, y, z, onTop = false) {
 function build(id, make) {
   const group = new THREE.Group(), lights = [];
   make(group, lights);
-  group.position.set(3.15, 0, -.1);
-  group.rotation.y = -.2;
-  group.visible = id === machine.id;
+  group.visible = false;
   scene.add(group);
   models[id] = {group, lights};
 }
@@ -322,19 +333,15 @@ build('esp32', (g, lights) => {
   lamp(g, lights, .25, .195, .1, true);
 });
 
-let pop = 1;
-function show() {
-  for (const [id, m] of Object.entries(models)) m.group.visible = id === machine.id;
-  pop = 0;
-}
-label(() => `Your ${machine.noun}`).position.set(3.15, .05, 1.55);
 
-// ---- the routes: straight runs with rounded corners, through a node each ----
+// ---- the row of machines, and the swapping ----
 
-function trace(z) {
-  const p = (x, z) => new THREE.Vector3(x, .07, z);
-  const corners = [p(-1.9, 0), p(-1.35, 0), p(-1.35, z), p(1.35, z), p(1.35, 0), p(1.95, 0)];
-  const path = new THREE.CurvePath(), r = .3;
+let BASE = .95;
+const OUT = .45, IN = .8, SET = ['pi', 'server', 'laptop'];
+const p = (x, z) => new THREE.Vector3(x, .07, z);
+// A path through corners, the corners rounded.
+function rounded(corners, r = .3) {
+  const path = new THREE.CurvePath();
   let from = corners[0];
   for (let i = 1; i < corners.length - 1; i++) {
     const at = corners[i];
@@ -347,8 +354,151 @@ function trace(z) {
   path.add(new THREE.LineCurve3(from, corners.at(-1)));
   return path;
 }
+const branchMat = new THREE.MeshBasicMaterial({color: YELLOW, transparent: true});
+const hub = new THREE.Mesh(new THREE.SphereGeometry(.09, 16, 16), branchMat);
+hub.position.copy(p(0, HUB_Z));
+scene.add(hub);
 
-function node(z, name, icon) {
+for (let i = 0; i < 3; i++) {
+  const slot = {i, id: null, active: false, x: 0, swap: null, since: 0, ping: -9, curve: null};
+  slot.plate = plate(0, 2.4, 2, ROW_Z);
+  slot.patch = patch(3.2, 2.6);
+  slot.tag = label(() => slot.id ? `${kind(slot.id).name} (${kind(slot.id).letter}:)` : '');
+  slot.flash = sprite(YELLOW, 3.4, 0);
+  slot.flash.renderOrder = 1;
+  slot.branch = new THREE.Mesh(new THREE.BufferGeometry(), branchMat);
+  slot.spark = sprite(0xfff6c8, .3);
+  scene.add(slot.flash, slot.branch, slot.spark);
+  slots.push(slot);
+}
+
+// A slot stands somewhere in the row, and is wired to the hub.
+function place(slot, x) {
+  slot.x = x;
+  for (const part of slot.plate) part.position.set(x, 0, ROW_Z);
+  slot.patch.position.set(x, .006, ROW_Z - .05);
+  slot.tag.position.set(x, .05, ROW_Z + 1.3);
+  slot.flash.position.set(x, .35, ROW_Z);
+  slot.curve = rounded(x === 0 ? [p(0, HUB_Z), p(0, ROW_Z - 1.05)] : [p(0, HUB_Z), p(x, HUB_Z), p(x, ROW_Z - 1.05)]);
+  slot.branch.geometry.dispose();
+  slot.branch.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(slot.curve.getSpacedPoints(60), false, 'centripetal'), 90, .034, 8);
+}
+const yawOf = slot => -slot.x * .03;
+// The model of the machine in the slot, standing still.
+function seat(slot) {
+  const g = models[slot.id].group;
+  g.visible = true;
+  g.position.set(slot.x, 0, ROW_Z - .1);
+  g.rotation.y = yawOf(slot);
+  g.scale.setScalar(BASE);
+}
+const unseat = id => { models[id].group.visible = false; };
+
+const fileArts = [];
+const shown = () => slots.filter(s => s.active).map(s => s.swap ? s.swap.id : s.id);
+// The kinds that are in no slot, and not on their way into one.
+const pool = () => MACHINES.map(m => m.id).filter(id => !slots.some(s => s.active && (s.id === id || (s.swap && s.swap.id === id))));
+const announce = () => dispatchEvent(new CustomEvent('onscreen', {detail: shown()}));
+// What is drawn with the drive letters is drawn again, and the page told what is in the picture.
+function changed() {
+  screenArt.paint();
+  for (const art of fileArts) art.paint();
+  announce();
+}
+function arrive(slot, id) {
+  if (slot.id) unseat(slot.id);
+  slot.id = id;
+  slot.since = time;
+  seat(slot);
+  slot.tag.userData.art.paint();
+  changed();
+}
+// Swap the machine in a slot: turn out and shrink, then the next drops in with a turn. Still, it just changes.
+function send(slot, id) {
+  if (!playing) { slot.swap = null; arrive(slot, id); return; }
+  slot.swap = {id, start: time, done: false};
+  announce();
+}
+function settle(slot) {
+  const sw = slot.swap;
+  if (!sw) return;
+  slot.swap = null;
+  if (!sw.done) arrive(slot, sw.id);
+  seat(slot);
+  slot.tag.material.opacity = 1;
+  slot.flash.material.opacity = 0;
+}
+const back = v => 1 + 2.2 * Math.pow(v - 1, 3) + 1.2 * Math.pow(v - 1, 2);
+function stage(slot) {
+  const sw = slot.swap, yaw = yawOf(slot), q = (time - slot.ping) / .9;
+  if (!sw) { slot.flash.material.opacity = q >= 0 && q < 1 ? .6 * Math.sin(q * Math.PI) : 0; return; }
+  const t = time - sw.start;
+  if (t < OUT) {
+    const u = t / OUT, g = models[slot.id].group;
+    g.scale.setScalar(BASE * (1 - u * u)); g.rotation.y = yaw + u * u * 2.6; g.position.y = u * u * .9;
+    slot.tag.material.opacity = 1 - u;
+    return;
+  }
+  if (!sw.done) { sw.done = true; arrive(slot, sw.id); }
+  const v = Math.min((t - OUT) / IN, 1), g = models[slot.id].group;
+  g.scale.setScalar(BASE * Math.max(back(v), 0)); g.rotation.y = yaw - (1 - v) * (1 - v) * 2.6; g.position.y = Math.pow(1 - v, 3) * 1.5;
+  slot.tag.material.opacity = v;
+  slot.flash.material.opacity = .7 * Math.sin(v * Math.PI);
+  if (v >= 1) settle(slot);
+}
+
+// Every few seconds, one slot at random gets a kind that is not on show.
+let nextSwap = 4, holdUntil = 0, lastSlot = null, lastGone = null;
+function roll() {
+  const open = slots.filter(s => s.active && !s.swap);
+  const ready = open.length > 1 ? open.filter(s => s !== lastSlot) : open;
+  if (!ready.length) return;
+  const slot = ready[Math.floor(Math.random() * ready.length)];
+  const free = pool(), fresh = free.filter(id => id !== lastGone), list = fresh.length ? fresh : free;
+  lastSlot = slot; lastGone = slot.id;
+  send(slot, list[Math.floor(Math.random() * list.length)]);
+}
+// The page asks for a kind: it is brought in, or pointed out if it is there, and kept for a while.
+addEventListener('machine', e => {
+  const id = e.detail;
+  holdUntil = time + 12;
+  nextSwap = Math.max(nextSwap, holdUntil + 1);
+  const at = slots.find(s => s.active && (s.swap ? s.swap.id : s.id) === id);
+  if (at) { at.ping = time; if (!playing) draw(); return; }
+  const open = slots.filter(s => s.active && !s.swap).sort((a, b) => a.since - b.since);
+  if (!open.length || !kind(id)) return;
+  send(open[0], id);
+  draw();
+});
+
+// How many machines fit: all three on a wide screen, two on a phone.
+let count = 0;
+function fit() {
+  const want = innerWidth <= 900 ? 2 : 3;
+  if (want === count) return;
+  count = want;
+  // On a phone the two machines are drawn smaller, so the tall one does not hide a route's node.
+  BASE = want === 2 ? .74 : .95;
+  slots.forEach((slot, i) => {
+    const on = i < want;
+    if (slot.active && !on) { settle(slot); unseat(slot.id); slot.id = null; }
+    slot.active = on;
+    for (const o of [...slot.plate, slot.patch, slot.tag, slot.branch, slot.spark]) o.visible = on;
+    if (!on) { slot.flash.material.opacity = 0; return; }
+    place(slot, ROWS[want][i]);
+    if (!slot.id) { const free = pool(); arrive(slot, free.includes(SET[i]) ? SET[i] : free[0]); }
+    else seat(slot);
+  });
+  changed();
+}
+
+// ---- the routes: straight runs with rounded corners, through a node each ----
+
+// From This PC, out to one side, along a run, back to the middle, to the hub the machines hang from.
+const trace = ox => rounded([p(0, PC_Z + 1.15), p(0, RUN[0]), p(ox, RUN[0]), p(ox, RUN[1]), p(0, RUN[1]), p(0, HUB_Z)]);
+
+function node(ox, name, icon) {
+  const z = (RUN[0] + RUN[1]) / 2;
   const art = surface(256, 256, g => {
     g.fillStyle = '#0f1b28'; round(g, 4, 4, 248, 248, 52); g.fill();
     g.strokeStyle = '#b6c6d6'; g.lineWidth = 6; g.stroke();
@@ -357,15 +507,16 @@ function node(z, name, icon) {
   });
   const body = slab(.74, .74, .14, .16, solid(0x22384e));
   body.rotation.x = -Math.PI / 2;
-  body.position.set(0, .07, z);
+  body.position.set(ox, .07, z);
   const top = new THREE.Mesh(new THREE.PlaneGeometry(.74, .74), new THREE.MeshBasicMaterial({map: art.map, transparent: true}));
   top.rotation.x = -Math.PI / 2;
-  top.position.set(0, .145, z);
+  top.position.set(ox, .145, z);
   scene.add(body, top);
   const tag = label(name, .32);
-  tag.position.set(0, .55, z - .42);
+  tag.position.set(ox, .55, z - .42);
   return tag;
 }
+
 const wifiIcon = g => {
   for (const r of [34, 70, 106]) { g.beginPath(); g.arc(128, 182, r, Math.PI * 1.25, Math.PI * 1.75); g.stroke(); }
   g.beginPath(); g.arc(128, 182, 11, 0, Math.PI * 2); g.fill();
@@ -377,8 +528,8 @@ const vpnIcon = g => {
   g.beginPath(); g.moveTo(100, 128); g.lineTo(122, 150); g.lineTo(160, 108); g.stroke();
 };
 
-function route(z, name, icon) {
-  const curve = trace(z);
+function route(ox, name, icon) {
+  const curve = trace(ox);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getSpacedPoints(240)),
     new THREE.LineDashedMaterial({color: MIST, dashSize: .1, gapSize: .1, transparent: true, opacity: .45}));
   line.computeLineDistances();
@@ -387,9 +538,9 @@ function route(z, name, icon) {
   const ends = [0, 1].map(() => new THREE.Mesh(new THREE.SphereGeometry(.075, 16, 16), material));
   const pulses = Array.from({length: 5}, () => sprite(0xfff6c8, .3));
   scene.add(line, ...halves, ...ends, ...pulses);
-  return {curve, line, material, halves, ends, pulses, tag: node(z, name, icon), on: 0, split: -1};
+  return {curve, line, material, halves, ends, pulses, tag: node(ox, name, icon), on: 0, split: -1};
 }
-const routes = {wifi: route(1.05, 'Home Wi-Fi', wifiIcon), vpn: route(-1.55, 'VPN', vpnIcon)};
+const routes = {wifi: route(-1.35, 'Home Wi-Fi', wifiIcon), vpn: route(1.35, 'VPN', vpnIcon)};
 
 // A cut route stops short on both sides of the middle.
 function tube(r, split) {
@@ -410,9 +561,11 @@ function tube(r, split) {
 
 // ---- what travels over them while you read about paths ----
 
-const files = ['projects\\api', 'films\\holiday.mkv', 'photos', 'shared\\report.pdf'].map(path => {
+// The letter on each name is one of the drives in the picture.
+const letterOf = i => { const on = slots.filter(s => s.active && s.id); return on.length ? kind(on[i % on.length].id).letter : 'S'; };
+const files = ['projects\\api', 'films\\holiday.mkv', 'photos', 'shared\\report.pdf'].map((path, i) => {
   const art = surface(640, 96, g => {
-    const name = `${machine.letter}:\\${path}`;
+    const name = `${letterOf(i)}:\\${path}`;
     g.font = '700 40px "Cascadia Mono", Consolas, monospace';
     const w = g.measureText(name).width + 48;
     g.fillStyle = '#ffd400'; round(g, 320 - w / 2, 14, w, 68, 14); g.fill();
@@ -422,38 +575,19 @@ const files = ['projects\\api', 'films\\holiday.mkv', 'photos', 'shared\\report.
   s.scale.set(2.2, .33, 1);
   s.renderOrder = 3;
   scene.add(s);
+  fileArts.push(art);
   return s;
 });
-
-// ---- the drive itself, in front: what all of this gives you ----
-
-const driveArt = surface(640, 240, g => {
-  const gone = link === 'gone', colour = stateColour();
-  g.fillStyle = '#0f1b28'; round(g, 6, 6, 628, 228, 30); g.fill();
-  g.strokeStyle = gone ? '#ffd400' : '#b6c6d6'; g.lineWidth = 5; g.setLineDash(gone ? [18, 14] : []); g.stroke(); g.setLineDash([]);
-  g.fillStyle = colour; round(g, 36, 40, 160, 160, 28); g.fill();
-  g.fillStyle = '#080d14'; g.font = font(850, 96); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(machine.letter + ':', 118, 125);
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  g.fillStyle = '#fff'; g.font = font(750, 48); g.fillText(machine.name, 228, 96, 376);
-  g.fillStyle = '#ffffff30'; g.fillRect(228, 124, 376, 16);
-  if (!gone) { g.fillStyle = colour; g.fillRect(228, 124, 128, 16); }
-  g.fillStyle = '#b6c6d6'; g.font = font(500, 34);
-  g.fillText({wifi: 'Connected', vpn: 'Connected', wait: 'Not answering', back: 'Connecting...', gone: 'Disconnected'}[link], 228, 190);
-});
-const drive = new THREE.Mesh(new THREE.PlaneGeometry(2.4, .9), new THREE.MeshBasicMaterial({map: driveArt.map, transparent: true}));
-drive.position.set(0, .45, 3.15);
-drive.rotation.x = -.45;
-scene.add(drive);
 
 // ---- camera: one place for each part of the page ----
 
 // yaw and pitch turn around the diagram, reach scales the distance, look is what is centred.
 const shotList = {
-  hero:   {yaw: 0,    pitch: .52, reach: .86,  look: [0, .4, .45], dim: 1,   files: 0, x: 0,    y: .185},
-  paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, .45], dim: 1,   files: 1, x: -.21, y: 0},
-  routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, .35], dim: 1,   files: 0, x: -.21, y: 0},
-  away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, .45], dim: 1,   files: 0, x: -.21, y: 0},
-  machines: {yaw: -.12, pitch: .5, reach: 1.04, look: [0, .4, .45], dim: 1, files: 0, x: -.21, y: 0},
+  hero:   {yaw: 0,    pitch: .52, reach: .86,  look: [0, .4, -.2], dim: 1,   files: 0, x: 0,    y: .185},
+  paths:  {yaw: .24,  pitch: .46, reach: .98,  look: [0, .4, -.2], dim: 1,   files: 1, x: -.21, y: 0},
+  routes: {yaw: 0,    pitch: .95, reach: 1.02, look: [0, .2, -.2], dim: 1,   files: 0, x: -.21, y: 0},
+  away:   {yaw: -.24, pitch: .44, reach: .98,  look: [0, .4, -.2], dim: 1,   files: 0, x: -.21, y: 0},
+  machines: {yaw: -.12, pitch: .5, reach: 1.04, look: [0, .4, -.2], dim: 1, files: 0, x: -.21, y: 0},
   far:    {yaw: .1,   pitch: .75, reach: 1.7,  look: [0, 0, 0],    dim: 0,   files: 0, x: -.21, y: 0}
 };
 const sections = [...document.querySelectorAll('[data-shot]')];
@@ -476,6 +610,7 @@ function scrolled() {
 
 let width = 0, height = 0, distance = 20;
 function resize() {
+  fit();
   width = sky.clientWidth; height = sky.clientHeight;
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
@@ -485,10 +620,10 @@ function resize() {
   // On a wide screen the picture sits under or beside the text, on a phone above it.
   const share = narrow ? 1 : .55;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  distance = Math.max(9.4 / (2 * tan * camera.aspect * share), narrow ? 5 / (2 * tan * .42) : 6.6 / (2 * tan));
+  distance = Math.max((narrow ? 6.8 : 9.4) / (2 * tan * camera.aspect * share), narrow ? 5 / (2 * tan * .42) : 8.2 / (2 * tan));
   // On a wide, short screen the words reach far down: the first picture gets smaller and lower to stay clear of them.
   const words = document.querySelector('.hero .under').getBoundingClientRect().bottom + scrollY;
-  const top = words / height, size = 4.35 / (distance * 2 * tan), room = Math.max(.93 - top, .25);
+  const top = words / height, size = 6.5 / (distance * 2 * tan), room = Math.max((innerHeight <= 760 ? 1.05 : .84) - top, .25);
   shotList.hero.reach = .86 * (narrow ? 1 : Math.max(1, size / room));
   shotList.hero.y = narrow ? .185 : Math.max(.185, top + Math.min(size, room) / 2 - .5);
   scrolled();
@@ -506,6 +641,7 @@ let painted = null;
 function paintTheme() {
   const k = night();
   for (const [fill, edge] of plates) { fill.color.copy(mixed(0xc4d5e4, 0x13283a, k)); edge.color.copy(mixed(0x425668, MIST, k)); }
+  branchMat.color.copy(mixed(0xe0a400, YELLOW, k));
   for (const r of Object.values(routes)) { r.line.material.color.copy(mixed(0x425668, MIST, k)); r.material.color.copy(mixed(0xe0a400, YELLOW, k)); }
   // The names are drawn in canvases, so they are only redrawn when light or dark text is wanted.
   if (painted !== light()) { painted = light(); for (const art of labels) art.paint(); }
@@ -544,7 +680,6 @@ addEventListener('tdlamp', () => { playing ? 0 : draw(); });
 let split = 0;
 function apply() {
   screenArt.paint();
-  driveArt.paint();
   for (const {lights} of Object.values(models)) for (const [led, halo] of lights) { led.material.color.set(stateColour()); halo.material.color.set(stateColour()); }
 }
 // Connecting and not answering keep showing the route last used.
@@ -553,14 +688,6 @@ addEventListener('drive', e => {
   link = e.detail;
   if (link === 'wifi' || link === 'vpn') via = link;
   apply();
-  draw();
-});
-
-// The page picks which machine is at the other end.
-addEventListener('machine', e => {
-  machine = MACHINES.find(m => m.id === e.detail) || machine;
-  show();
-  redraws.forEach(paint => paint());
   draw();
 });
 
@@ -584,9 +711,8 @@ function frame() {
   renderer.domElement.style.opacity = innerWidth <= 900 ? Math.min(shot.dim, scrollY > innerHeight * .4 ? .55 : 1) : shot.dim;
 
   lighting(yaw);
-  drive.position.y = .45 + Math.sin(time * .9) * .04;
-  pop += (1 - pop) * (snap ? 1 : .12);
-  models[machine.id].group.scale.setScalar(.7 + .3 * pop);
+  if (playing && time >= nextSwap && time >= holdUntil && !slots.some(s => s.swap)) { roll(); nextSwap = time + 3.6 + Math.random() * 2.2; }
+  for (const slot of slots) if (slot.active) stage(slot);
 
   const cut = link === 'gone' || link === 'wait';
   split = snap ? +cut : split + (cut - split) * .08;
@@ -605,6 +731,12 @@ function frame() {
       p.material.opacity = (1 - split) * r.on * Math.sin(u * Math.PI);
     });
   }
+  branchMat.opacity = (link === 'back' ? .55 + .45 * Math.sin(time * 9) : 1) * (1 - .7 * split);
+  slots.forEach((slot, i) => {
+    const u = (time * .25 + i / 3) % 1;
+    if (slot.active) slot.spark.position.copy(slot.curve.getPointAt(u));
+    slot.spark.material.opacity = (1 - split) * Math.sin(u * Math.PI);
+  });
   cross.position.copy(routes[via].curve.getPointAt(.5)).y = .2;
   cross.material.opacity = split;
   // One path at a time, so the names never run into each other.
@@ -637,7 +769,7 @@ function loop(now) {
 // The button that turns motion on and off belongs to sky.js; it says so with a "motion" event.
 function play(on) {
   playing = on;
-  if (on) { last = performance.now(); requestAnimationFrame(loop); } else draw();
+  if (on) { nextSwap = time + 3; last = performance.now(); requestAnimationFrame(loop); } else { slots.forEach(settle); draw(); }
 }
 
 addEventListener('resize', () => { resize(); draw(); });
