@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="darkreader-lock">
 <title>Tetherdrive: your other machines as Windows drives</title>
 <meta name="description" content="SSH folders as ordinary Windows drives, from one small tray app. Any program can open them by path.">
 <meta property="og:title" content="Tetherdrive">
@@ -18,17 +20,22 @@
 // Before anything is drawn, so a light page never flashes dark.
 document.documentElement.dataset.theme = (() => { try { return localStorage.theme; } catch {} })()
   || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+// Motion is on unless the system asks for less, or a button here was used to choose.
+window.tdMotion = (() => { try { const m = localStorage.getItem('td-motion'); if (m) return m === 'on'; } catch {} return !matchMedia('(prefers-reduced-motion: reduce)').matches; })();
+// "gl" means the 3D picture is expected. The page script takes it off again if the picture cannot start.
+(() => { try {
+  const c = document.createElement('canvas'), g = c.getContext('webgl2') || c.getContext('webgl');
+  if (g) { document.documentElement.classList.add('gl'); const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
+} catch {} })();
 </script>
 <style>
-:root{--space:#080d14;--white:#fff;--mist:#b6c6d6;--yellow:#ffd400;--glass:#101c29d9;--ink:#080d14;--mark:#ffd400;--line:#ffffff38;--edge:#ffffff70;--glow:#0f3a52;--thumb:#3f6688;color-scheme:dark}
-:root[data-theme=light]{--space:#eef3f8;--white:#0c1621;--mist:#425668;--glass:#ffffffd9;--mark:#8a6100;--line:#0c162126;--edge:#0c162170;--glow:#c3e4f6;--thumb:#7d9bb5;color-scheme:light}
+:root,[data-theme=dark]{--space:#080d14;--white:#fff;--mist:#b6c6d6;--yellow:#ffd400;--glass:#101c29d9;--ink:#080d14;--mark:#ffd400;--line:#ffffff38;--edge:#ffffff70;--thumb:#3f6688;--shade:#0a122873;--grain:.07;color-scheme:dark}
+[data-theme=light]{--space:#eef3f8;--white:#0c1621;--mist:#425668;--glass:#ffffffd9;--mark:#8a6100;--line:#0c162126;--edge:#0c162170;--thumb:#7d9bb5;--shade:#28487a47;--grain:.05;color-scheme:light}
 ::-webkit-scrollbar{width:12px;height:12px}
 ::-webkit-scrollbar-track{background:var(--space)}
 ::-webkit-scrollbar-thumb{background:var(--thumb);border:3px solid var(--space);border-radius:8px}
 ::-webkit-scrollbar-thumb:hover{border-width:2px}
 @supports not selector(::-webkit-scrollbar){html{scrollbar-color:var(--thumb) var(--space);scrollbar-width:thin}}
-/* A new theme grows as a circle from its button, over a still picture of the old one. */
-::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth;background:var(--space)}
 body{color:var(--white);font:400 1.0625rem/1.6 Archivo,"Segoe UI",system-ui,sans-serif;overflow-x:hidden}
@@ -40,8 +47,21 @@ code,pre{font-family:"Cascadia Mono",Consolas,ui-monospace,monospace}
 button{font:inherit;cursor:pointer;border:0}
 [hidden]{display:none!important}
 
-#sky{position:fixed;inset:0;z-index:-1;background:radial-gradient(80% 60% at 70% 40%,var(--glow),transparent 70%),var(--space)}
+/* The sky, back to front: day sky with clouds, night stars, the dusk colours of a change, then the 3D picture. */
+.daysky{display:none;position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:linear-gradient(#bfdcf5,#dcebf4 40%,var(--space) 92%)}
+.daysky canvas{display:block;width:100%;height:100%}
+[data-theme=light] .daysky{display:block}
+canvas.stars{position:fixed;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none}
+[data-theme=light] canvas.stars{display:none}
+.dusk{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0}
+.dusk.set{background:linear-gradient(#17163a,#4d2a62 45%,#c4523f 78%,#ffa652)}
+.dusk.rise{background:linear-gradient(#35457f,#b56f98 42%,#ffb784 76%,#ffe3a3)}
+#sky{position:fixed;inset:0;z-index:-1}
 #sky canvas{display:block;width:100%;height:100%;transition:opacity .5s}
+/* A fine grain over everything, so flat colours do not band. */
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;opacity:var(--grain);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+/* Things lift off the page and cast a shadow away from the sun or the moon. --sx and --sy are set for each one by the page script. */
+.cmd,pre,.pick button,.acts button,.shots img{box-shadow:var(--sx,0px) var(--sy,10px) 28px var(--shade)}
 
 .wrap{width:min(1180px,100% - 40px);margin-inline:auto}
 h1,h2{text-wrap:balance;font-weight:750;letter-spacing:-.022em;line-height:1.08}
@@ -55,11 +75,18 @@ header{position:absolute;inset:0 0 auto;z-index:2}
 header .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0}
 header b{font-weight:750;font-size:1.2rem}
 header nav{display:flex;align-items:center;gap:24px}
-#theme{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:var(--glass);color:var(--white);border:1px solid var(--line)}
-#theme:hover{border-color:var(--white)}
-#theme svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-#theme .moon,[data-theme=light] #theme .sun{display:none}
-[data-theme=light] #theme .moon{display:block}
+header nav{margin-right:62px}
+/* A sun by day that turns into a moon at night. It stays in the corner, and the light comes from it. */
+#theme{position:fixed;top:13px;right:max(20px,calc((100% - 1180px) / 2));z-index:3;width:48px;height:48px;padding:0;border-radius:50%;display:grid;place-items:center;background:none;border:1px solid transparent}
+#theme:hover,#theme:focus-visible{border-color:var(--line)}
+#theme canvas{position:absolute;width:32px;height:32px;border-radius:50%}
+#theme .sun,.orbit.sun{box-shadow:0 0 5px 1px #ffd678f2,0 0 14px 5px #ffaa328c,0 0 30px 12px #ff8c2838}
+#theme .moon,.orbit.moon{box-shadow:0 0 10px 1px #aac3ff61,0 0 24px 7px #82a5ff29}
+#theme .sun,[data-theme=light] #theme .moon{visibility:hidden}
+[data-theme=light] #theme .sun{visibility:visible}
+#theme.away canvas{visibility:hidden!important}
+/* On a change the orb leaves the button, crosses the sky, and the other one comes up. */
+.orbit{position:fixed;left:0;top:0;width:32px;height:32px;border-radius:50%;z-index:61;pointer-events:none}
 
 section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-items:center;padding:96px 0}
 .copy{width:min(31rem,100%)}
@@ -77,6 +104,9 @@ section{position:relative;min-height:100vh;min-height:100svh;display:flex;align-
 .hero .console .name{display:inline;margin-right:12px;font-size:1rem}
 .hero .console .state{display:inline-flex}
 .hero .acts{margin-top:0}
+/* Without the picture, nothing has to be kept clear for it. */
+html:not(.gl) .hero{align-items:center}
+html:not(.gl) .hero .console{margin-top:34px}
 .cmd code{flex:1;min-width:0;padding:16px 14px;font-size:.76rem;overflow-wrap:anywhere}
 .cmd button{background:var(--yellow);color:var(--ink);font-weight:800;padding:0 18px;flex:none}
 .under{margin-top:14px;font-size:.95rem}
@@ -125,7 +155,7 @@ dd{color:var(--mist)}
 
 .program .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:48px;align-items:center}
 .shots{perspective:1600px;display:flex;justify-content:center;align-items:center}
-.shots img{display:block;height:auto;border-radius:14px;border:1px solid var(--line);box-shadow:0 40px 80px #0008;transform:rotateY(var(--ry,-16deg)) rotateX(var(--rx,4deg));transition:transform .25s ease-out}
+.shots img{display:block;height:auto;border-radius:14px;border:1px solid var(--line);transform:rotateY(var(--ry,-16deg)) rotateX(var(--rx,4deg));transition:transform .25s ease-out}
 .shots img:first-child{width:52%;margin-right:-4%;z-index:1}
 .shots img:last-child{width:46%}
 
@@ -148,23 +178,27 @@ pre{background:var(--glass);border:1px solid var(--line);border-radius:10px;padd
 .link p code{overflow-wrap:anywhere}
 
 footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between}
+footer .sky-line{flex-basis:100%;color:var(--mist);max-width:none}
 #still{position:fixed;right:16px;bottom:16px;z-index:3;background:var(--glass);color:var(--white);border:1px solid var(--edge);border-radius:8px;padding:7px 14px;font-size:.88rem}
 
 @media (max-width:900px){
   header nav a:not(:last-of-type){display:none}
   section{display:block;min-height:0;padding:72px 0}
   /* On a phone the picture has the top of the first screen to itself. */
-  .hero{padding-top:max(46svh,330px)}
-  .hero .console{margin-top:30px}
+  html.gl .hero{padding-top:max(46svh,330px)}
+  .hero .console,html:not(.gl) .hero .console{margin-top:30px}
+  #theme{background:var(--glass);border-color:var(--line)}
   .copy,.hero .copy{width:100%}
   #still{right:10px;bottom:10px;padding:5px 10px;font-size:.76rem}
-  .paths,.away,.routes,.machines{padding-top:44svh}
+  html.gl :is(.paths,.away,.routes,.machines){padding-top:44svh}
   .program .cols{grid-template-columns:minmax(0,1fr);gap:40px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.shots img{transition:none}}
 </style>
 </head>
 <body data-link="wifi">
+<div class="daysky" aria-hidden="true"><canvas></canvas></div>
+<canvas class="stars" aria-hidden="true"></canvas>
 <div id="sky" aria-hidden="true"></div>
 
 <header>
@@ -175,10 +209,7 @@ footer{padding:30px 0 70px;border-top:1px solid var(--line);display:flex;flex-wr
       <a href="#link">Link a machine</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Life-Experimentalist/tetherdrive">GitHub</a>
-      <button type="button" id="theme">
-        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.500L19 19M19 5l-1.5 1.5M6.500 17.500L5 19"/></svg>
-        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8 8 0 019.500 4a8 8 0 1010.500 10.500z"/></svg>
-      </button>
+      <button type="button" id="theme"><canvas class="sun" width="96" height="96"></canvas><canvas class="moon" width="96" height="96"></canvas></button>
     </nav>
   </div>
 </header>
@@ -370,6 +401,7 @@ whoami</pre>
 </main>
 
 <footer class="wrap">
+  <p class="sky-line">Your machines stay on day and night, and their drives stay with you. The sun or moon in the corner changes the sky.</p>
   <span>Free and open source under Apache 2.0.</span>
   <a href="https://github.com/Life-Experimentalist/tetherdrive">Source and full documentation</a>
 </footer>
@@ -454,37 +486,17 @@ whoami</pre>
   }
   choose('server');
 
-  const root = document.documentElement, theme = document.getElementById('theme');
-  const named = () => theme.setAttribute('aria-label', root.dataset.theme === 'light' ? 'Switch to dark' : 'Switch to light');
-  named();
-  theme.onclick = () => {
-    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
-    const change = () => {
-      root.dataset.theme = next;
-      try { localStorage.theme = next; } catch {}
-      named();
-      dispatchEvent(new Event('theme'));
-    };
-    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
-    const r = theme.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    document.startViewTransition(change).ready.then(() => root.animate(
-      {clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`]},
-      {duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)'}));
-  };
-
   const shots = document.getElementById('shots');
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    shots.addEventListener('pointermove', e => {
-      const r = shots.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-      shots.style.setProperty('--ry', -16 + x * 26 + 'deg');
-      shots.style.setProperty('--rx', 4 - y * 14 + 'deg');
-    });
-    shots.addEventListener('pointerleave', () => { shots.style.removeProperty('--ry'); shots.style.removeProperty('--rx'); });
-  }
+  shots.addEventListener('pointermove', e => {
+    if (!window.tdMotion) return;
+    const r = shots.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    shots.style.setProperty('--ry', -16 + x * 26 + 'deg');
+    shots.style.setProperty('--rx', 4 - y * 14 + 'deg');
+  });
+  shots.addEventListener('pointerleave', () => { shots.style.removeProperty('--ry'); shots.style.removeProperty('--rx'); });
 })();
 </script>
-<script type="module" src="space.js?v=3"></script>
+<script src="sky.js?v=2"></script>
 </body>
 </html>

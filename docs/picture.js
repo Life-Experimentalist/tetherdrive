@@ -1,23 +1,36 @@
 // The picture behind the page: a diagram of this PC, the other machine and the two
-// routes between them, laid out on a floor in space. The camera moves as you scroll;
-// the drive's state comes from the page as "drive" events, and which machine the other
-// end is (a server, a Pi, a phone...) as "machine" events, from the list in the page.
-// Without WebGL the page keeps its plain background.
+// routes between them, laid out on a floor. The camera moves as you scroll; the drive's
+// state comes from the page as "drive" events, and which machine the other end is (a
+// server, a Pi, a phone...) as "machine" events, from the list in the page.
+// The stars, clouds and the sun or moon are drawn by sky.js. This file only takes its
+// light from them: the shadows fall away from wherever the sun or moon is on the screen,
+// long and warm in the evening, short and blue at noon, faint under the moon.
+// If it cannot start, sky.js removes it and the page carries on without a picture.
 import * as THREE from 'three';
 
 const sky = document.getElementById('sky');
 const renderer = new THREE.WebGLRenderer({antialias: true, alpha: true, powerPreference: 'low-power'});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth <= 900 ? 1.5 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); dispatchEvent(new Event('nogl')); });
 sky.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, .1, 600);
 const YELLOW = 0xffd400, MIST = 0xb6c6d6, GREEN = 0x3dd68c;
 
-scene.add(new THREE.HemisphereLight(0xe2f0ff, 0x0b141d, 1.7));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(-4, 8, 6);
-scene.add(sun);
+const ambient = new THREE.HemisphereLight(0xeaf3ff, 0x687b90, 1.5);
+scene.add(ambient);
+// The one light that casts shadows: the sun by day, the moon at night.
+const sun = new THREE.DirectionalLight(0xfff1d8, 2);
+sun.castShadow = true;
+sun.shadow.mapSize.setScalar(innerWidth <= 900 ? 1024 : 2048);
+Object.assign(sun.shadow.camera, {left: -8, right: 8, top: 6, bottom: -6, near: 1, far: 50});
+sun.shadow.bias = -.0005;
+sun.shadow.normalBias = .03;
+sun.target.position.set(0, .4, 0);
+scene.add(sun, sun.target);
 
 // ---- drawing on canvases, for textures ----
 
@@ -38,7 +51,7 @@ function surface(w, h, draw) {
 }
 function round(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
 
-// ---- the sky ----
+// ---- glows ----
 
 const glow = surface(128, 128, g => {
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -51,35 +64,11 @@ const sprite = (color, size, opacity = 1) => {
   return s;
 };
 
-let seed = 7;
-const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-function stars(count, size, near, far) {
-  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), c = new THREE.Color();
-  for (let i = 0; i < count; i++) {
-    const v = new THREE.Vector3(rand() - .5, rand() - .5, rand() - .5).normalize().multiplyScalar(near + rand() * (far - near));
-    pos.set([v.x, v.y, v.z], i * 3);
-    c.set([0xffffff, MIST, 0x7cc4e8][Math.floor(rand() * 3)]);
-    col.set([c.r, c.g, c.b], i * 3);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return new THREE.Points(geo, new THREE.PointsMaterial({size, map: glow, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
-}
-const farStars = stars(2000, .9, 80, 220), nearStars = stars(260, .3, 30, 70);
-scene.add(farStars, nearStars);
-
-const clouds = [], plates = [], labels = [];
-for (const [x, y, z, s, c, o] of [[10, -8, -40, 55, 0x14587a, .45], [-30, -20, -60, 70, 0x0f6a63, .22]]) {
-  const cloud = sprite(c, s, o);
-  cloud.position.set(x, y, z);
-  scene.add(cloud);
-  clouds.push(cloud);
-}
+const plates = [], labels = [];
 
 // ---- building blocks ----
 
-const solid = color => new THREE.MeshStandardMaterial({color, roughness: .45, metalness: .2});
+const solid = color => new THREE.MeshStandardMaterial({color, roughness: .5, metalness: .05});
 
 function outline(w, h, r) {
   const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
@@ -91,10 +80,14 @@ function outline(w, h, r) {
   return s;
 }
 // A slab with rounded corners, w by h seen from the front, d deep.
+// The edges are rounded a little, so they catch the light.
 function slab(w, h, d, r, material) {
-  const geo = new THREE.ExtrudeGeometry(outline(w, h, r), {depth: d, bevelEnabled: false, curveSegments: 8});
-  geo.translate(0, 0, -d / 2);
-  return new THREE.Mesh(geo, material);
+  const b = Math.min(.015, d / 3, r / 2);
+  const geo = new THREE.ExtrudeGeometry(outline(w - 2 * b, h - 2 * b, Math.max(r - b, .005)), {depth: d - 2 * b, bevelEnabled: true, bevelSize: b, bevelThickness: b, bevelSegments: 2, curveSegments: 8});
+  geo.translate(0, 0, -(d - 2 * b) / 2);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = mesh.receiveShadow = true;
+  return mesh;
 }
 // A flat zone on the floor with a thin edge, one for each end of the diagram.
 function plate(x, w, d) {
@@ -119,6 +112,30 @@ function label(text, height = .36, mark = false) {
   labels.push(art);
   return s;
 }
+
+// ---- shadows ----
+
+// A floor that shows nothing but the shadows, and fades out before its edge.
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 12), new THREE.ShadowMaterial({color: 0x16264e, opacity: .5, transparent: true, depthWrite: false}));
+floor.material.onBeforeCompile = shader => {
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFloor;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloor = position;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFloor;')
+    .replace('#include <fog_fragment>', '#include <fog_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(5.0, 8.0, length(vec2(vFloor.x * .8, vFloor.y * 1.25)));');
+};
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = .003;
+floor.receiveShadow = true;
+floor.renderOrder = 1;
+scene.add(floor);
+// A soft dark patch under each end, so nothing looks like it floats even when the light is faint.
+const patches = [-3.15, 3.15].map(x => {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2.8), new THREE.MeshBasicMaterial({map: glow, color: 0x0c1226, transparent: true, opacity: .34, depthWrite: false}));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, .006, -.05);
+  m.renderOrder = 1;
+  scene.add(m);
+  return m;
+});
 
 // ---- this PC ----
 
@@ -212,7 +229,7 @@ function build(id, make) {
 }
 const pins = (group, count, gap, x, y, z) => {
   const pin = new THREE.BoxGeometry(.03, .09, .03), gold = solid(0xe0a400);
-  for (let i = 0; i < count; i++) { const p = new THREE.Mesh(pin, gold); p.position.set(x + i * gap, y, z); group.add(p); }
+  for (let i = 0; i < count; i++) { const p = new THREE.Mesh(pin, gold); p.castShadow = true; p.position.set(x + i * gap, y, z); group.add(p); }
 };
 
 build('server', (g, lights) => {
@@ -461,6 +478,8 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   const narrow = innerWidth <= 900;
+  const b = document.getElementById('theme').getBoundingClientRect();
+  home = {x: b.left + b.width / 2, y: b.top + b.height / 2};
   // On a wide screen the picture sits under or beside the text, on a phone above it.
   const share = narrow ? 1 : .55;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -468,18 +487,50 @@ function resize() {
   scrolled();
 }
 
-// ---- the theme ----
+// ---- the theme and the light ----
 
-// Light from above has no stars or glow, and needs darker lines to be seen.
+const clamp = THREE.MathUtils.clamp, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// 0 at noon, 1 at midnight; in between while sky.js is changing from one to the other.
+const night = () => window.tdNight != null ? window.tdNight : light() ? 0 : 1;
+
+// Light text and lines, dark ones, and every colour between, by how far the night has come.
+const mixed = (day, dark, k) => new THREE.Color(day).lerp(new THREE.Color(dark), k);
+let painted = null;
 function paintTheme() {
-  const day = light();
-  farStars.visible = nearStars.visible = !day;
-  for (const c of clouds) c.visible = !day;
-  for (const [fill, edge] of plates) { fill.color.set(day ? 0xc4d5e4 : 0x13283a); edge.color.set(day ? 0x425668 : MIST); }
-  for (const r of Object.values(routes)) { r.line.material.color.set(day ? 0x425668 : MIST); r.material.color.set(day ? 0xe0a400 : YELLOW); }
-  for (const art of labels) art.paint();
+  const k = night();
+  for (const [fill, edge] of plates) { fill.color.copy(mixed(0xc4d5e4, 0x13283a, k)); edge.color.copy(mixed(0x425668, MIST, k)); }
+  for (const r of Object.values(routes)) { r.line.material.color.copy(mixed(0x425668, MIST, k)); r.material.color.copy(mixed(0xe0a400, YELLOW, k)); }
+  // The names are drawn in canvases, so they are only redrawn when light or dark text is wanted.
+  if (painted !== light()) { painted = light(); for (const art of labels) art.paint(); }
 }
-addEventListener('theme', () => { paintTheme(); playing ? frame() : draw(); });
+
+// Where the sun or moon is on the screen: while it moves, sky.js says so. At rest, it is the button.
+let home = {x: innerWidth - 40, y: 37};
+const lampAt = () => window.tdLamp || home;
+const dir = new THREE.Vector3(), warm = new THREE.Color(), tint = new THREE.Color();
+function lighting(yaw) {
+  const k = night(), l = lampAt();
+  // Up in the sky the shadows are short; low, they stretch. The side the light comes from follows the screen.
+  const high = clamp((innerHeight - l.y) / innerHeight, 0, 1), up = .24 + .5 * high, cu = Math.cos(up);
+  const side = clamp((l.x / innerWidth - .5) * 2, -1, 1), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  dir.set(cy * side * cu * .9 + sy * cu * .8, Math.sin(up), -sy * side * cu * .9 + cy * cu * .8).normalize();
+  sun.position.copy(sun.target.position).addScaledVector(dir, 22);
+  // White-gold at noon, orange low, pale blue under the moon.
+  const eve = 1 - smooth(.15, .7, high);
+  warm.set(0xfff1d8).lerp(tint.set(0xff9a55), eve).lerp(tint.set(0xa9bdff), k);
+  sun.color.copy(warm);
+  sun.intensity = 2 * (1 - k) + 1.25 * k;
+  ambient.color.set(0xeaf3ff).lerp(tint.set(0x7d93c9), k);
+  ambient.groundColor.set(0x687b90).lerp(tint.set(0x0b141d), k);
+  ambient.intensity = 1.5 - .1 * k;
+  sun.shadow.radius = 2 + 7 * k + 3 * (1 - high);
+  // Blue shade at noon, warm brown in the evening, nearly black at night.
+  floor.material.color.set(0x16264e).lerp(tint.set(0x3a1606), eve * (1 - k)).lerp(tint.set(0x02040c), k);
+  floor.material.opacity = (.38 * (1 - k) + .12 * k) * Math.min(1, .35 + high * 2);
+  for (const p of patches) p.material.opacity = .34 - .18 * k;
+}
+addEventListener('tdsky', () => { paintTheme(); playing ? 0 : draw(); });
+addEventListener('tdlamp', () => { playing ? 0 : draw(); });
 
 // ---- the drive's state ----
 
@@ -510,7 +561,7 @@ addEventListener('machine', e => {
 
 const cross = label('✕', .55, true);
 const pointer = new THREE.Vector2(), tilt = new THREE.Vector2();
-let time = 0, last = 0, playing = false, snap = true;
+let time = 0, last = 0, playing = false, snap = true, dead = false;
 
 function frame() {
   const ease = snap ? 1 : .07;
@@ -525,8 +576,7 @@ function frame() {
   camera.setViewOffset(width, height, narrow ? 0 : width * shot.x, narrow ? height * .24 : -height * shot.y, width, height);
   renderer.domElement.style.opacity = innerWidth <= 900 ? Math.min(shot.dim, scrollY > innerHeight * .4 ? .55 : 1) : shot.dim;
 
-  farStars.rotation.y = time * .004 + tilt.x * .02;
-  nearStars.rotation.y = time * .01 + scrollY * .00005;
+  lighting(yaw);
   drive.position.y = .45 + Math.sin(time * .9) * .04;
   pop += (1 - pop) * (snap ? 1 : .12);
   models[machine.id].group.scale.setScalar(.7 + .3 * pop);
@@ -559,41 +609,41 @@ function frame() {
     f.material.opacity = shot.files * (1 - split) * Math.min(1, Math.sin(u * Math.PI) * 1.8);
   });
 
-  renderer.render(scene, camera);
+  try { renderer.render(scene, camera); } catch (e) { console.warn('The 3D picture stopped', e); dead = true; playing = false; dispatchEvent(new Event('nogl')); }
 }
 
 // One still picture when motion is off; a loop when it is on.
 function draw() {
-  if (playing) return;
+  if (playing || dead) return;
   snap = true;
   scrolled();
   frame();
 }
 function loop(now) {
-  if (!playing) return;
+  if (!playing || dead) return;
   time += Math.min((now - last) / 1000, .05);
   last = now;
   frame();
   snap = false;
   requestAnimationFrame(loop);
 }
-const button = document.getElementById('still');
+// The button that turns motion on and off belongs to sky.js; it says so with a "motion" event.
 function play(on) {
   playing = on;
-  button.textContent = on ? 'Pause motion' : 'Play motion';
   if (on) { last = performance.now(); requestAnimationFrame(loop); } else draw();
 }
 
 addEventListener('resize', () => { resize(); draw(); });
 addEventListener('scroll', () => { scrolled(); draw(); }, {passive: true});
 addEventListener('pointermove', e => { if (playing) pointer.set(e.clientX / innerWidth - .5, e.clientY / innerHeight - .5); });
-button.onclick = () => play(!playing);
+addEventListener('motion', () => play(window.tdMotion));
 
+// Everything that casts a shadow also receives one, so the parts of a model shade each other.
+scene.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = o.receiveShadow = true; });
 paintTheme();
 apply();
 resize();
 time = 2;
 draw();
-button.hidden = false;
-play(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+play(window.tdMotion);
 document.fonts.ready.then(() => { redraws.forEach(paint => paint()); draw(); });
